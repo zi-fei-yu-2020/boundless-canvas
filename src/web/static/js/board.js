@@ -92,14 +92,14 @@ async function openBoard(id, keepView, initial) {
   if (!keepView) {
     chosen.clear(); past = []; drafts.clear(); batches.clear();
     for (const group of cardRefs.values()) group.forEach(r => URL.revokeObjectURL(r.url));
-    cardRefs.clear(); cardModes.clear(); cardRatios.clear();
+    cardRefs.clear(); cardModes.clear(); cardRatios.clear(); cardPicks.clear();
   }
   if (!past.length) future = [];
   chosen = new Set([...chosen].filter(card));
   dirty = false;
   history.replaceState(null, "", `#${id}`);
   render();
-  if (!keepView) { fitAll(); await recover(); }
+  if (!keepView) { fitAll(); await recover(); BoardFlow.settle(); }
 }
 
 // ---------- 本机备份 ----------
@@ -265,10 +265,10 @@ async function poll() {
   }
   if (board) {
     if (!same || misses) render();
-    if (!misses && asked === board.id) showCompleted();
+    if (!misses && asked === board.id) { showCompleted(); BoardFlow.settle(); }
   }
   clearTimeout(timer);
-  const busy = [...jobs.values()].some(active) || film?.status === "running" || Shots.exporting();
+  const busy = [...jobs.values()].some(active) || film?.status === "running" || Shots.exporting() || BoardFlow.running().length > 0;
   timer = setTimeout(poll, document.hidden ? (busy ? 8000 : 30000) : busy || misses ? 2500 : 10000);
 }
 
@@ -708,24 +708,29 @@ function dockWrite(dock, c) {
 }
 let copies = 1;             // 一次出几条
 const cardModes = new Map(), cardRatios = new Map();
+const cardPicks = new Map();    // 卡片上自己选过的模型、时长和清晰度
+const keepPick = (c) => cardPicks.set(c.id, { engine, seconds: wantedSecs, size: wantedSize });
+const pickFrom = (j) => ({ engine: j.channel, seconds: j.seconds, size: j.resolution });
+// 没有首帧定画幅时，沿用项目里的构图比例
+const frameRatio = (c, use) => cardRatios.get(c.id) ?? (use === "text" ? BoardFlow.value(c, "ratio") : "");
 const cardRefs = new Map(); // 画布上某张图带着的参考图 [{url, blob}]
 
 function dockEstimate(c) {
   if (!state || !$("cost") || generationCard !== c.id) return;
   routeNotice($("offline"), misses > 1);
-  const ratio = ratioOf(c), refresh = () => dockEstimate(c);
+  const ratio = c.asset ? ratioOf(c) : 16 / 9, refresh = () => { keepPick(c); dockEstimate(c); };
   drawModes(ratio, (id) => { tier = id; refresh(); });
   VideoInputs.modelSelect($("dock-engines"), refresh);
   const model = VideoInputs.current(), n = VideoInputs.counts(!!c.asset, cardRefs.get(c.id) || []);
   const use = VideoInputs.mode(n, cardModes.get(c.id));
-  VideoInputs.options($("dock-length"), $("dock-size"), model, use, refresh);
-  const frame = cardRatios.get(c.id) || "";
-  const unsupported = model && VideoInputs.problem(model, n, use, frame, secs, pickedSize());
+  const moved = VideoInputs.params($("dock-length"), $("dock-size"), model, use, refresh);
+  const unsupported = model && VideoInputs.problem(model, n, use);
   VideoInputs.toggle($("dock-choice"), n, use, v => { cardModes.set(c.id, v); refresh(); });
-  VideoInputs.ratioPicker($("dock-ratio"), model, use, frame, v => { cardRatios.set(c.id, v); refresh(); });
+  VideoInputs.ratioPicker($("dock-ratio"), model, use, frameRatio(c, use), v => { cardRatios.set(c.id, v); refresh(); });
+  const canDraw = use === "text" && c.type === "text" && state.models?.models.some((m) => m.category === "image");
   VideoInputs.suggest($("dock-warning"), unsupported, n, use, m => {
     engine = m.id; enginePicked = true; refresh();
-  }, secs, frame);
+  }, { draw: canDraw && guard(() => BoardFlow.sketch(card(c.id))) });
   $("go").textContent = goText();
   $("go").disabled = unsupported || misses > 1 || !canSubmit() || [...batches].some((b) => b.sending && b.source === c.id);
   if (!validEngine(engine)) {
@@ -733,7 +738,7 @@ function dockEstimate(c) {
     return;
   }
   $("cost").textContent = unsupported || misses > 1 ? "" : [generationNote(ratio, copies),
-    n.videos && "参考视频可能额外计费", model.inputs?.provisional && use !== "first" && "供应商尚未确认此用法"].filter(Boolean).join(" · ");
+    n.videos && "参考视频可能额外计费", model.inputs?.provisional && use !== "first" && VideoInputs.unsure, moved].filter(Boolean).join(" · ");
   placeDock();
 }
 
@@ -840,7 +845,7 @@ function showCompleted() {
 }
 
 async function generate(c, prompt, count, prepared = null) {
-  if (c.asset && !prepared && BoardFlow.hasContext(c)) return BoardFlow.review(c, "video", prompt, count);
+  if (!prepared && BoardFlow.hasContext(c)) return BoardFlow.review(c, "video", prompt, count);
   if (!prompt) { $("ask").focus(); throw new Error("请写一句想让它怎么动。"); }
   const go = $("go");
   const boardId = board.id;
@@ -848,9 +853,10 @@ async function generate(c, prompt, count, prepared = null) {
   const files = [...(prepared?.files || []).map(blob => ({ kind: "image", blob })), ...(cardRefs.get(c.id) || [])];
   const n = VideoInputs.counts(!!c.asset, files);
   const use = prepared?.mode || VideoInputs.mode(n, cardModes.get(c.id));
-  const ratio = cardRatios.get(c.id) || "";
-  const issue = VideoInputs.problem(VideoInputs.current(), n, use, ratio, secs, pickedSize());
+  const issue = VideoInputs.problem(VideoInputs.current(), n, use);
   if (issue) throw new Error(issue);
+  VideoInputs.fit(VideoInputs.current(), use);
+  const ratio = VideoInputs.usableRatio(VideoInputs.current(), use, frameRatio(c, use));
   if (c.asset) form.append("from_asset", c.asset);
   else if (n.images) {
     const [first] = files.splice(files.findIndex(r => r.kind === "image"), 1);
@@ -892,7 +898,11 @@ async function generate(c, prompt, count, prepared = null) {
 
 async function retry(c) {
   const j = jobOf(c), form = new FormData();
-  await VideoInputs.retry(form, j);
+  if (!sameModel(j)) {
+    await another(c);
+    return toast("原来的模型已经变更，请确认模型后再生成。");
+  }
+  VideoInputs.retry(form, j);
   form.append("prompt", j.prompt);
   form.append("tier", state.tiers.some((t) => t.id === j.tier) ? j.tier : state.tiers[0].id);
   retryOptions(form, j);
@@ -922,6 +932,7 @@ async function goOn(c, at) {
   // 取一帧当下一段的开头；at 为空取最后一帧
   const next = await assetFrom(c, at);
   next.from = c.id;
+  cardPicks.set(next.id, pickFrom(jobOf(c)));
   change(() => { board.cards.push(next); placeAfter(next, c); });
   choose([next.id], true);
   reveal(c, next);
@@ -950,9 +961,8 @@ async function another(c) {
   cardRefs.set(source.id, blobs.map(blob => ({ url: URL.createObjectURL(blob), blob, kind: VideoInputs.kind(blob) })));
   cardModes.set(source.id, j.mode || "");
   cardRatios.set(source.id, j.ratio || "");
-  if (jobOf(c).channel && channelList().some((x) => x.id === jobOf(c).channel)) { engine = jobOf(c).channel; enginePicked = true; }
+  cardPicks.set(source.id, pickFrom(j));
   if (state.tiers.some((t) => t.id === jobOf(c).tier)) tier = jobOf(c).tier;
-  secs = canDo(jobOf(c).seconds);
   $("dock").dataset.key = "";
   choose([source.id], true);
   reveal(source);

@@ -8,6 +8,7 @@
 .video-select { width: 100%; }
 .film-options, .film-caption, .frame-choice { display: flex; align-items: center; gap: 8px; }
 .film-options select { flex: 1; background: var(--well); border-color: transparent; font-variant-numeric: tabular-nums; }
+.film-options :is(#sizes, #dock-size) { flex-grow: 1.7; }
 .film-caption { justify-content: space-between; }
 .frame-choice { background: var(--well); border-radius: 99px; padding: 3px; flex: none; gap: 0; }
 .frame-choice button { border-radius: 99px; min-height: 30px; padding: 3px 11px; font-size: var(--t-xs); color: var(--soft); }

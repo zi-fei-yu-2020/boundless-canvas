@@ -80,7 +80,7 @@ def test_one_image_model_routes_by_input_even_for_legacy_settings(world, legacy)
     assert len(gate.requests) == 4
 
 
-def test_missing_edit_endpoint_never_resubmits_without_images(world, monkeypatch):
+def test_missing_edit_endpoint_keeps_the_images_when_trying_chat(world, monkeypatch):
     w = world()
     gate, a = ready(w)
     model = save(a, "image", model="gpt-image-2", protocol="auto")
@@ -88,13 +88,14 @@ def test_missing_edit_endpoint_never_resubmits_without_images(world, monkeypatch
     calls = []
 
     def missing(method, url, *args, **kwargs):
-        calls.append((method, url))
+        calls.append((method, url, str(args)))
         return 404, {}
 
     monkeypatch.setattr(w.studio.personal_http, "request", missing)
     response = picture(a, model, ref["id"])
     assert response.status_code == 400 and "编辑接口" in response.json()["error"]
-    assert len(calls) == 1 and calls[0][1].endswith("/images/edits")
+    assert [c[1].split("/v1")[1] for c in calls] == ["/images/edits", "/chat/completions"]
+    assert "data:image/png;base64," in calls[1][2]          # 换接口时参考图照样带上
 
 
 def test_gallery_pages_favorites_permissions_and_board(world):

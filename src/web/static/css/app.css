@@ -109,6 +109,7 @@ html:has(.view[open]) { overflow: hidden; scrollbar-gutter: auto; }
 
 /* ---------- 正在做的那条 ---------- */
 
+#run { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .run { --light: var(--butter); --tick: color-mix(in srgb, var(--on-pine) 34%, transparent); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px 28px; padding: 20px; border-radius: var(--r-l); background: var(--pine); color: var(--on-pine); box-shadow: var(--shade); }
 .run .lit { width: min(236px * var(--ratio), 46cqw); border-radius: var(--r-m); background: var(--pine-deep); }
 .tell { display: flex; flex-direction: column; min-width: 0; max-height: 236px; }

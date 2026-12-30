@@ -19,7 +19,7 @@ const Creative = (() => {
       && (!vision || (m.tools || "").split(",").includes("vision")));
     offered = rows;
     const id = rows.some((m) => m.id === model.value) ? model.value : context.preferred || state.models?.defaults[image ? "image" : "text"];
-    model.replaceChildren(...rows.map((m) => option(m.id, modelLine(m))));
+    model.replaceChildren(...groupedOptions(rows, modelTitle));
     if (!rows.some((m) => m.id === id)) model.prepend(option("", rows.length ? "请选择付费模型" : "暂无可用模型"));
     model.value = id || "";
     model.disabled = !rows.length;
@@ -31,7 +31,7 @@ const Creative = (() => {
     $("ratio-label").hidden = !image;
     $("assist-input-title").textContent = image ? "画面描述" : "原稿与要求";
     $("assist-result").hidden = true;
-    notice(!rows.length && vision ? "请在「我的配置」给支持看图的文字模型开启图片理解。" : "");
+    notice(!rows.length && vision ? "还没有能看图的文字模型。请在「我的配置」编辑文字模型，勾选「能看图」。" : "");
   }
   function noteCost() {
     const row = offered.find((m) => m.id === model.value);
@@ -40,6 +40,9 @@ const Creative = (() => {
   function open(target, options = {}) {
     if (!state || dialog.open) return;
     context = { target, ...options };
+    active = 0;
+    model.disabled = $("assist-run").disabled = $("assist-close").disabled = false;
+    $("assist-input").readOnly = $("assist-style").readOnly = false;
     original = target.value;
     output = null;
     $("ct-title").textContent = options.image ? "生成视频首帧" : "提示词助手";
@@ -71,20 +74,23 @@ const Creative = (() => {
     if (!state.models?.models.some((m) => m.id === row.id && m.revision === row.revision))
       return notice("模型配置已变化，请重新打开助手。");
     const text = $("assist-input").value.trim();
-    const image = context.image;
+    const image = context.image, opened = context;
     if (!text && !visual()) return notice("请先写下创意或设定。");
     const style = $("assist-style").value.trim();
     if (task.value === "style" && !style) return notice("请填写目标风格。");
     active = 1;
-    model.disabled = task.disabled = $("assist-run").disabled = $("assist-close").disabled = true;
+    model.disabled = task.disabled = $("assist-run").disabled = true;
+    $("assist-close").disabled = !image;      // 画图在后台做，关掉窗口也不会丢
     $("assist-input").readOnly = $("assist-style").readOnly = true;
     $("assist-result").hidden = true;
     notice(" ");
-    const stop = ticking($("assist-status"), image ? "正在生成图片，通常要半分钟到两分钟。" : "正在生成。");
+    const stop = ticking($("assist-status"), image ? "正在生成图片，通常要半分钟到两分钟。关掉窗口也会继续，做好后在图片作品里。" : "正在生成。");
     try {
       if (image) {
-        const reply = await send("/api/create/content", { category: "image", id: row.id, revision: row.revision, prompt: text, ratio: $("assist-ratio").value });
-        output = reply.asset;
+        const made = await drawAndWait("/api/create/content", { category: "image", id: row.id, revision: row.revision, prompt: text, ratio: $("assist-ratio").value },
+          () => !dialog.open || context !== opened);
+        if (!made) return;
+        output = made;
         $("image-result").src = Pictures.url(output);
         $("assist-download").href = Pictures.url(output);
         Pictures.changed();
@@ -111,9 +117,10 @@ const Creative = (() => {
       stop();
       notice(image ? "已保存到图片作品。" : "可编辑建议稿，采用后才会替换原文。");
       $("assist-apply").scrollIntoView({ block: "nearest" });
-    } catch (e) { stop(); notice(e.message); }
+    } catch (e) { stop(); if (context === opened) notice(e.message); }
     finally {
       stop();
+      if (context !== opened) return;
       active = 0;
       model.disabled = task.disabled = $("assist-run").disabled = $("assist-close").disabled = false;
       $("assist-input").readOnly = $("assist-style").readOnly = false;
@@ -133,8 +140,9 @@ const Creative = (() => {
     dialog.close();
     context.adopt?.();
   };
-  $("assist-close").onclick = $("assist-discard").onclick = () => { if (!active) dialog.close(); };
-  dialog.oncancel = (e) => { if (active) e.preventDefault(); };
+  const locked = () => active && !context.image;
+  $("assist-close").onclick = $("assist-discard").onclick = () => { if (!locked()) dialog.close(); };
+  dialog.oncancel = (e) => { if (locked()) e.preventDefault(); };
   return { open, available: () => textModels().length > 0 };
 })();
 

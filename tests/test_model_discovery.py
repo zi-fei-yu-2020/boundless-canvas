@@ -32,6 +32,8 @@ class Media(Provider):
 
     def __call__(self, req, timeout=60):
         url = req.full_url
+        if url.endswith("/capabilities") or url.endswith("/api/v1/models"):
+            return Reply(404, {"error": "not found"})
         if url.endswith("/models"):
             assert req.get_method() == "GET" and url == MX + "/v1/models"
             return Reply(200, {"data": [{"id": mid} for mid in (
@@ -230,7 +232,10 @@ def test_discovery_reuses_detected_auth_and_ignores_provider_urls(world):
     headers = []
 
     def respond(req, timeout):
-        assert req.get_method() == "GET" and req.full_url == SITE + "/proxy/v1/models"
+        assert req.get_method() == "GET"
+        if "/api/v1/" in req.full_url:      # 顺带问一下是不是视频网关或任务式站点
+            return Reply(404, {"error": "not found"})
+        assert req.full_url == SITE + "/proxy/v1/models"
         headers.append(req.header_items())
         if req.get_header("Authorization"):
             return Reply(401, {"error": "API key required"})
@@ -242,7 +247,7 @@ def test_discovery_reuses_detected_auth_and_ignores_provider_urls(world):
     result = ok(admin.post("/api/admin/suppliers/discover", json=dict(
         supplier_id=s["id"], supplier_revision=s["revision"])))
     assert len(headers) == 2
-    assert result["models"] == [dict(id="custom", category="text", protocol="responses", auth="x-api-key")]
+    assert result["models"] == [dict(id="custom", category="text", protocol="responses", auth="x-api-key", tools="")]
 
 
 def test_fastai_merges_catalogs_and_google_short_names():
@@ -250,6 +255,8 @@ def test_fastai_merges_catalogs_and_google_short_names():
 
     def respond(req, timeout):
         assert req.get_method() == "GET"
+        if req.full_url.endswith("/capabilities"):
+            return Reply(404, {"error": "not found"})
         calls.append(req.full_url)
         if req.full_url == channels.FAST_VIDEO + "/api/v1/models":
             return Reply(200, {"data": [{"id": "minimax-h3-time", "modes": ["image_to_video"]}]})
@@ -263,7 +270,7 @@ def test_fastai_merges_catalogs_and_google_short_names():
     models = providers.discover((channels.FAST_SITE, KEY), http)["models"]
     assert [m["protocol"] for m in models] == ["chat", "fastai-video"]
     google, = providers.discover(("https://generativelanguage.googleapis.com", KEY), http)["models"]
-    assert google == dict(category="image", protocol="gemini", id="gemini-3-pro-image-preview", auth="x-goog-api-key")
+    assert google == dict(category="image", protocol="gemini", id="gemini-3-pro-image-preview", auth="x-goog-api-key", tools="")
     assert len(calls) == 3
 
 

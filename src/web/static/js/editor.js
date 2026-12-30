@@ -97,7 +97,7 @@ const ImageEditor = (() => {
     $("ed-prompt").required = !$("ed-description").hidden;
     $("ed-prompt").placeholder = op === "outpaint" ? "例如，向两侧延伸山谷与晨雾" : "描述希望在选区里出现的内容";
     const rows = eligible();
-    const options = rows.map((r) => el("option", { value: r.id, textContent: modelLine(r) }));
+    const options = groupedOptions(rows, modelTitle);
     const match = rows.find((r) => r.id === preferred?.id && r.revision === preferred.revision);
     if (!match) options.unshift(el("option", { value: "", textContent: rows.length ? "请选择付费模型" : "暂无可用模型" }));
     model.replaceChildren(...options);
@@ -105,7 +105,7 @@ const ImageEditor = (() => {
     model.disabled = !rows.length;
     showCost();
     $("ed-run").textContent = modes[op];
-    message(!local() && !rows.length ? "需先为支持此功能的图片模型勾选编辑能力。" : "");
+    message(!local() && !rows.length ? "还没有能做这一步的图片模型。请在「我的配置」编辑图片模型，勾选对应的编辑能力。" : "");
     compare(false);
     fit();
   }

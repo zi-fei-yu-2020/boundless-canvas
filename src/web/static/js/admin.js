@@ -127,7 +127,7 @@ function drawMembers() {
 
 const STATUS = { running: "正在做", done: "做好了", failed: "没做成", cancelled: "已取消" };
 const FILTERS = [["all", "全部"], ["active", "进行中"], ["done", "做好了"], ["failed", "没做成"]];
-const PHASES = { preparing: "正在提交", remote: "服务商生成中", fetching: "正在取回成片" };
+const PHASES = { preparing: "正在提交", waiting: "服务商正忙，排队中", drawing: "先画首帧", remote: "服务商生成中", fetching: "正在取回成片" };
 
 function progress(j) {
   if (j.stopping) return "正在取消";

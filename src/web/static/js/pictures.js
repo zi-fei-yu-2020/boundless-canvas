@@ -46,10 +46,11 @@ const Pictures = (() => {
     if (key !== signature) {
       models = next;
       signature = key;
-      const choices = next.map((m) => el("option", { value: m.id, textContent: fullName(m) }));
-      if (!preferred) choices.unshift(el("option", { value: "", textContent: choices.length ? "请选择模型" : "未配置图片模型" }));
+      const choices = groupedOptions(next, modelTitle);
+      const kept = next.some((m) => m.id === select.value) ? select.value : preferred;
+      if (!kept) choices.unshift(el("option", { value: "", textContent: choices.length ? "请选择模型" : "未配置图片模型" }));
       select.replaceChildren(...choices);
-      select.value = preferred || "";
+      select.value = kept || "";
       updateForm();
     }
     if (!started) {
@@ -57,6 +58,7 @@ const Pictures = (() => {
       restore();
       if (new URL(location.href).searchParams.get("mode") === "image") mode(true);
     }
+    drawLive();
   }
 
   function updateForm() {
@@ -69,7 +71,7 @@ const Pictures = (() => {
     $("import-picture").disabled = saving;
     $("picture-run").disabled = saving || !selected() || sources.length > cap;
     if (sources.length > cap) $("picture-cap").textContent = "参考图数量超出当前模型的上限，请移除多余图片或切换模型。";
-    $("picture-run").textContent = uploading ? "正在上传…" : saving ? "正在生成图片…" : sources.length ? "生成新版本" : "生成一张图片";
+    if (!$("picture-run").disarm) $("picture-run").textContent = uploading ? "正在上传…" : saving ? "正在提交…" : sources.length ? "生成新版本" : "生成一张图片";
     select.disabled = saving || !models.length;
     $("picture-bill").textContent = !selected() ? "" : selected().shared ?
       "使用管理员提供的接口，费用由站点承担。" : "使用你自己配置的接口，服务商从你的账户扣费。";
@@ -139,67 +141,93 @@ const Pictures = (() => {
     }
   }
 
-  // 图片请求不返回百分比。只显示已用时间和请求实际经过的阶段。
-  function showGeneration(row, prompt, ratio) {
-    const live = $("picture-live"), start = performance.now();
-    const steps = live.querySelectorAll(".phases li");
-    const stage = (index) => {
-      steps.forEach((step, i) => {
-        step.className = i < index ? "past" : i === index ? "now" : "";
-        if (i === index) step.setAttribute("aria-current", "step");
-        else step.removeAttribute("aria-current");
-      });
-    };
-    const tick = () => {
-      const seconds = Math.floor((performance.now() - start) / 1000);
-      $("picture-elapsed").replaceChildren(...(seconds ? figures(seconds, true) : ["0", el("small", { textContent: "秒" })]));
-    };
-    $("picture-live-mode").textContent = $("picture-mode").textContent + (sources.length ? " · " + sources.length + " 张输入图" : "");
-    $("picture-live-prompt").textContent = prompt;
-    $("picture-live-spec").textContent = fullName(row) + " · " + (ratio || "自动比例");
-    $("picture-sketch").toggleAttribute("hidden", !!sources.length);
-    $("picture-inputs").replaceChildren(...sources.map((item, i) => el("img", { src: thumb(item.id), alt: i ? "参考图 " + i : "原图" })));
-    stage(0);
-    tick();
-    const timer = setInterval(tick, 1000);
-    live.hidden = false;
-    if (narrow() || live.getBoundingClientRect().top < 68) glide(live);
-    return {
-      stage,
-      stop() {
-        clearInterval(timer);
-        live.hidden = true;
-        $("picture-inputs").replaceChildren();
-        $("picture-live-prompt").textContent = "";
-      }
-    };
+  // 图片在后台做：提交后可以接着写下一张，刷新或离开页面也会继续。对方不报百分比，只显示已用时间。
+  const cards = new Map(), handled = new Set();
+  const mine = () => (state.drawings || []).filter((d) => !d.board && !handled.has(d.id) && !watchedDrawings.has(d.id));
+  function buildCard(row) {
+    const node = $("picture-card").content.firstElementChild.cloneNode(true), find = (s) => node.querySelector(s);
+    find(".sketch").toggleAttribute("hidden", !!row.sources.length);
+    find(".inputs").hidden = !row.sources.length;
+    find(".inputs").replaceChildren(...row.sources.map((id, i) => el("img", { src: thumb(id), alt: i ? "参考图 " + i : "原图" })));
+    find(".words").textContent = row.prompt;
+    find(".meta").textContent = [row.model, row.ratio || "自动比例"].join(" · ");
+    return node;
   }
+  function tick() {
+    for (const { node, row } of cards.values()) {
+      const seconds = Math.max(0, Math.floor(Date.now() / 1000 - row.created));
+      node.querySelector(".big").replaceChildren(...(seconds ? figures(seconds, true) : ["0", el("small", { textContent: "秒" })]));
+    }
+  }
+  function dismiss(row) {
+    handled.add(row.id);
+    drawingSeen(row.id);
+  }
+  function drawLive() {
+    const rows = mine(), running = rows.filter(active), broken = rows.filter((d) => d.status === "failed");
+    const done = rows.filter((d) => d.status === "done");
+    done.forEach(dismiss);
+    for (const [id, card] of cards) if (!running.some((d) => d.id === id)) { card.node.remove(); cards.delete(id); }
+    for (const row of running) {
+      if (cards.has(row.id)) continue;
+      const node = buildCard(row);
+      cards.set(row.id, { node, row });
+      $("picture-running").append(node);
+    }
+    tick();
+    $("picture-live-count").textContent = running.length > 1 ? running.length + " 张" : "";
+    $("picture-live-title").textContent = running.length ? "正在做" : "没做成";
+    $("picture-live").hidden = !running.length && !broken.length;
+    $("to-pictures").textContent = running.length ? `图片 · ${running.length} 张在做` : "图片";
+    const key = broken.map((d) => d.id).join();
+    if ($("picture-failed").dataset.key !== key) {
+      $("picture-failed").dataset.key = key;
+      $("picture-failed").replaceChildren(...broken.map((row) => el("div", { className: "picture-fail" },
+        el("p", {}, row.error || "图片没有生成。", el("small", { textContent: brief(row.prompt).slice(0, 60) })),
+        el("button", { type: "button", textContent: "按原样填回", onclick: () => refill(row) }),
+        el("button", { type: "button", textContent: "知道了", onclick: () => { dismiss(row); drawLive(); } }))));
+    }
+    if (done.length) {
+      const last = done.at(-1).asset;
+      report(done.length > 1 ? done.length + " 张图片都做好了。" : "做好了，" + last.width + " × " + last.height + "。", false, $("picture-status"));
+      changed();
+    }
+  }
+  function refill(row) {
+    dismiss(row);
+    $("picture-prompt").value = row.prompt;
+    $("picture-ratio").value = row.ratio || "";
+    sources.splice(0, sources.length, ...row.sources.map((id) => ({ id })));
+    updateForm();
+    drawLive();
+    $("picture-prompt").focus();
+  }
+  setInterval(() => { if (!desk.hidden && !document.hidden) tick(); }, 1000);
 
   $("picture-form").onsubmit = async (event) => {
     event.preventDefault();
-    const row = selected(), prompt = $("picture-prompt").value.trim();
+    const row = selected(), prompt = $("picture-prompt").value.trim(), ratio = $("picture-ratio").value;
     if (saving || !row || sources.length > limit()) return;
     if (!prompt) return report("请填写画面描述。", true);
+    const ids = sources.map((s) => s.id);
+    // 同样的内容还在做，多半是手滑又点了一次
+    if (mine().some((d) => active(d) && d.prompt === prompt && d.ratio === ratio && d.sources.join() === ids.join()) &&
+      !sure($("picture-run"), "同样的正在画，再画一张？")) return;
     saving = true;
     updateForm();
     report("");
-    const ratio = $("picture-ratio").value;
-    const waiting = showGeneration(row, prompt, ratio);
     try {
-      const response = await send("/api/create/content", { category: "image", id: row.id,
-        revision: row.revision, prompt, sources: sources.map((s) => s.id), ratio },
-        (progress) => { if (progress === 1) waiting.stage(1); });
-      waiting.stage(2);
-      report("已保存图片 " + response.asset.width + " × " + response.asset.height + "。", false, $("picture-status"));
-      if (desk.hidden || modal.open) pendingRefresh = true;
-      else {
-        try { await load(1, false); }
-        catch { report("图片已保存，作品列表暂时无法刷新，请稍后查看。", true, $("picture-status")); }
-      }
+      const { drawing } = await send("/api/create/content", { category: "image", id: row.id,
+        revision: row.revision, prompt, sources: ids, ratio, background: true });
+      if (!(state.drawings ||= []).some((d) => d.id === drawing.id)) state.drawings.push(drawing);
+      drawLive();
+      report("已经开始画，可以接着写下一张。", false, $("picture-status"));
+      const live = $("picture-live");
+      if (narrow() || live.getBoundingClientRect().top < 68) glide(live);
+      poll();
     } catch (e) {
       report(e.message || "生成失败，请稍后重试。", true, $("picture-status"));
     } finally {
-      waiting.stop();
       saving = false;
       updateForm();
     }

@@ -350,11 +350,17 @@ const BoardFlow = (() => {
       const list = models(kind);
       const current = c && board.settings[key] || personal(kind);
       const pick = el("select", { id: "flow-" + key }, option("", inherited + " · " + format(list.find((m) => m.id === current))),
-        ...list.map((m) => option(m.id, kind === "video" ? VideoInputs.label(m) : format(m))));
+        ...(kind === "video" ? VideoInputs.options(list) : groupedOptions(list, modelTitle)));
       if (initial[key] && !list.some((m) => m.id === initial[key])) pick.append(option(initial[key], "原选择已停用，请更换"));
       pick.value = initial[key] || "";
       controls[key] = pick;
       sections.push(label(title + "模型", pick));
+      if (kind !== "video") continue;
+      const size = controls.videoSize = el("select", { id: "flow-videoSize" });
+      const paint = (value) => VideoInputs.sizeSetting(size, pick.value || current, value, c && board.settings.videoSize);
+      paint(initial.videoSize);
+      pick.onchange = () => paint(size.value);
+      sections.push(label("视频清晰度", size));
     }
     for (const [key, title] of [["prompt", "补充提示词"], ["negative", "负面提示词"]]) {
       controls[key] = el("textarea", { id: "flow-" + key, rows: 2, maxLength: key === "prompt" ? 2000 : 1000,
@@ -375,8 +381,9 @@ const BoardFlow = (() => {
       const config = Object.fromEntries(Object.entries(controls).map(([k, input]) => [k, input.value.trim()]).filter(([, v]) => v));
       $("dock").dataset.key = "";
       change(() => {
-        if (c) card(c.id).config = config;
+        if (c) { card(c.id).config = config; cardPicks.delete(c.id); }
         else {
+          cardPicks.clear();
           board.name = name.value.trim();
           board.settings = config;
           board.cast = [...cast.querySelectorAll("input:checked")].map((input) => input.value);
@@ -391,20 +398,24 @@ const BoardFlow = (() => {
     if (c) footer.append(action("恢复继承", () => { for (const field of Object.values(controls)) field.value = ""; }));
     footer.append(saveSettings);
     open(c ? "节点设置" : "项目设置", ...sections, note(c?.type === "text" ? "文字助手优先使用这个模型。" :
-      "比例、风格和负面提示词将写入描述。输出尺寸以模型为准。节点留空时沿用项目设置。"), footer);
+      "风格和负面提示词会写进描述，生图时比例也会。节点留空时沿用项目设置。"), footer);
   }
   function pinnedEngine() {
-    return !!(board && chosen.size === 1 && value(chosenCards()[0], "videoModel"));
+    const c = board && chosen.size === 1 && chosenCards()[0];
+    return !!c && !!(cardPicks.get(c.id)?.engine || value(c, "videoModel"));
   }
   function engineFor(c) {
-    const id = value(c, "videoModel");
+    // 这张卡片上自己选过的优先，其次是节点和项目设置
+    const pick = cardPicks.get(c.id);
+    const id = validEngine(pick?.engine) ? pick.engine : value(c, "videoModel");
     enginePicked = !!id;
     engine = id || defaultEngine();
     if (!validEngine(engine)) engine = null;
+    if (pick || value(c, "videoSize")) wantParams(pick?.seconds, pick ? pick.size : value(c, "videoSize"));
   }
   function hasContext(c) {
     return !!(board.cast.length || board.links.some(([, b]) => b === c.id) ||
-      ["style", "negative", "prompt", "videoModel"].some((k) => value(c, k)));
+      ["style", "negative", "prompt"].some((k) => value(c, k)));
   }
   async function flush() {
     const before = board;
@@ -412,40 +423,52 @@ const BoardFlow = (() => {
     if (dirty || saving || before !== board) throw new Error("画布发生变化或保存未完成，请重新确认。");
   }
 
-  // 正在后台生图的节点：卡片号 -> {from, n}
-  const drawings = new Map();
+  // 生图在后台做，结果按画布、节点或镜头放回来。刷新、关掉页面再打开也能补上
+  const own = new Set((() => { try { return JSON.parse(sessionStorage.getItem("own-drawings") || "[]"); } catch { return []; } })());
+  const handled = new Set();
+  const running = () => (state?.drawings || []).filter((d) => board && d.board === board.id && active(d) && !handled.has(d.id));
   function badge(node, c) {
-    const now = drawings.get(c.id);
+    const rows = running().filter((d) => d.node === c.id && !d.shot);
     let tag = node.querySelector(".busy-tag");
-    if (!now) return tag?.remove();
+    if (!rows.length) return tag?.remove();
     if (!tag) node.append(tag = el("span", { className: "busy-tag" }));
-    tag.textContent = `正在生图${now.n > 1 ? ` ${now.n} 张` : ""}，已用 ${Math.round((Date.now() - now.from) / 1000)} 秒`;
+    const used = Math.max(0, Math.round(Date.now() / 1000 - Math.min(...rows.map((d) => d.created))));
+    tag.textContent = `正在生图${rows.length > 1 ? ` ${rows.length} 张` : ""}，已用 ${used} 秒`;
   }
   function tick() {
-    for (const id of drawings.keys()) if (card(id) && nodes.get(id)) badge(nodes.get(id), card(id));
+    for (const c of board.cards) if (nodes.get(c.id)) badge(nodes.get(c.id), c);
   }
-  async function drawImage(original, nodeId, path, args) {
-    const now = drawings.get(nodeId) || { from: Date.now(), n: 0 };
-    now.n++;
-    drawings.set(nodeId, now);
-    choose([]);
-    tick();
+  async function draw(path, args) {
+    const { drawing } = await send(path, { ...args, background: true });
+    own.add(drawing.id);
+    try { sessionStorage.setItem("own-drawings", JSON.stringify([...own].slice(-60))); } catch { /* 仅在本页有效 */ }
+    if (!(state.drawings ||= []).some((d) => d.id === drawing.id)) state.drawings.push(drawing);
+    render();
     toast("正在后台生图，通常要半分钟到两分钟，可以接着做别的。");
-    try {
-      const { asset } = await send(path, args);
-      now.n--;
-      if (!now.n) drawings.delete(nodeId);
-      branch(original, nodeId, asset);
-    } catch (e) {
-      now.n--;
-      if (!now.n) drawings.delete(nodeId);
-      toast("图片没有生成：" + e.message, true);
-    } finally { if (nodes.get(nodeId) && card(nodeId)) badge(nodes.get(nodeId), card(nodeId)); }
+    poll();
+  }
+  function settle() {
+    // 弹窗里正在核对的内容不能中途变，等关掉再放
+    if (!board || Shots.blocked() || document.querySelector("dialog[open]")) return;
+    for (const d of state?.drawings || []) {
+      if (d.board !== board.id || active(d) || handled.has(d.id)) continue;
+      // 别的窗口提交的先让它自己收，过一会儿还没收才代劳，避免两边同时改画布
+      if (!own.has(d.id) && (document.hidden || Date.now() / 1000 - d.finished < 20)) continue;
+      handled.add(d.id);
+      if (d.status === "failed") {
+        toast("图片没有生成：" + d.error, true);
+        drawingSeen(d.id);
+        continue;
+      }
+      const there = board.cards.some((c) => c.asset === d.asset.id);
+      if (!there && !(d.shot ? Shots.receive(d.shot, d.asset) : branch(d.node, d.asset)))
+        toast("图片已存入作品，可从素材库重新加入画布。");
+      save().then(() => { if (!dirty) drawingSeen(d.id); });
+    }
   }
 
-  function branch(original, nodeId, asset) {
-    if (board.id !== original.id || !card(nodeId) || board.cards.length >= 200)
-      return toast("图片已存入作品，可从素材库重新加入画布。");
+  function branch(nodeId, asset) {
+    if (!card(nodeId) || board.cards.length >= 200) return false;
     const source = card(nodeId);
     const stillSelected = chosen.size === 1 && chosen.has(nodeId);
     sizes.set(asset.id, [asset.width, asset.height]);
@@ -455,7 +478,22 @@ const BoardFlow = (() => {
       board.cards.push(next);
     });
     if (stillSelected) { choose([]); reveal(source, next); }
-    toast("已生成新版本，原节点保留。");
+    toast("图片做好了，放在原节点旁边。");
+    return true;
+  }
+  // 只写了文字、模型又需要首帧时，先接一个生图节点画一张
+  function sketch(c) {
+    if (board.cards.length >= 200) throw new Error("每张画布最多 200 个节点。");
+    const next = { id: newId(), type: "generate", text: "", from: null, x: 0, y: 0 };
+    change(() => {
+      card(c.id).text = drafts.get(c.id) ?? c.text;
+      placeAfter(next, c);
+      board.cards.push(next);
+      board.links.push([c.id, next.id]);
+    });
+    choose([]);
+    reveal(c, next);
+    return review(next, "image", "");
   }
   async function upscale(c) {
     const original = board;
@@ -463,7 +501,7 @@ const BoardFlow = (() => {
     form.append("operation", "upscale");
     form.append("factor", "2");
     const { asset } = await send("/api/pictures/" + c.asset + "/edit", form);
-    branch(original, c.id, asset);
+    if (board.id !== original.id || !branch(c.id, asset)) toast("图片已存入作品，可从素材库重新加入画布。");
   }
 
   async function review(c, operation, draft, count = 1) {
@@ -482,8 +520,11 @@ const BoardFlow = (() => {
     const max = row?.max_refs ?? 0;
     const thumbnails = el("div", { className: "flow-refs" });
     const urls = plan.sources.map((aid) => "/api/assets/" + aid);
-    const n = VideoInputs.counts(true, extras, urls.length);
-    let use = VideoInputs.mode(n, cardModes.get(c.id), row);
+    const n = VideoInputs.counts(!!c.asset, extras, urls.length);
+    let use = VideoInputs.mode(n, cardModes.get(c.id), row), commit = null;
+    const source = !image && id !== (plan.model || personal("video")) ? "本次选择" : origin(c, operation + "Model");
+    const heading = el("strong");
+    const doing = () => image ? "生成一张图片" : `生成 ${count} 条 ${secs} 秒视频`;
     const toggle = el("div", { className: "frame-choice", hidden: true });
     const warning = el("div", { className: "input-warning", hidden: true });
     for (const [i, url] of [...urls, ...extras.map((r) => r.url)].entries()) {
@@ -495,25 +536,29 @@ const BoardFlow = (() => {
       thumbnails.append(el("figure", {}, el("img", { src: url, alt: "参考图 " + (i + 1) }),
         el("figcaption", {}, "参考 " + (i + 1))));
     }
-    if (!image) thumbnails.prepend(el("figure", {}, el("img", { src: picture(c), alt: "首帧" }), el("figcaption", {}, "首帧")));
+    if (!image && c.asset) thumbnails.prepend(el("figure", {}, el("img", { src: picture(c), alt: "首帧" }), el("figcaption", {}, "首帧")));
     const update = v => {
       use = v;
+      if (row) VideoInputs.fit(row, v);
       VideoInputs.toggle(toggle, n, v, update, row);
+      if (commit) commit.textContent = doing();
+      const fee = row && videoCost(row, pictureSize, secs);
+      heading.textContent = [source, format(row), row && pictureSize, fee && fee + (count > 1 ? " / 条" : "")].filter(Boolean).join(" · ");
       thumbnails.querySelectorAll("figcaption").forEach((b, i) => {
         b.textContent = v === "reference" ? "参考图 " + (i + 1) : i || v === "last" ? "尾帧" : "首帧";
       });
     };
-    if (!image) update(use);
+    if (image) heading.textContent = [source, format(row), row && modelFee(row)].filter(Boolean).join(" · ");
+    else update(use);
     const error = !row ? "没有可用模型，请在节点设置或我的配置中选择。" :
       !plan.prompt ? "请先填写提示词或连接文本。" :
-      !image ? VideoInputs.problem(row, n, use, cardRatios.get(c.id), secs, pickedSize()) :
+      !image ? VideoInputs.problem(row, n, use) :
       urls.length + extras.length > max ? "参考图超出上限，当前最多 " + max + " 张。请调整输入或更换模型。" : "";
     if (!image && error && plan.prompt) VideoInputs.suggest(warning, error, n, use, m => {
-      modal.close(); engine = m.id; enginePicked = true; dockEstimate(c);
+      modal.close(); engine = m.id; enginePicked = true; keepPick(c); dockEstimate(c);
       guard(review)(c, operation, draft, count);
-    }, secs, cardRatios.get(c.id));
-    const doing = image ? "生成一张图片" : `生成 ${count} 条 ${secs} 秒视频`;
-    const commit = action(doing, async () => {
+    });
+    commit = action(doing(), async () => {
       const check = () => {
         if (original !== board || board.rev !== plan.revision || dirty || saving || !card(c.id))
           throw new Error("画布已变化，请关闭并重新预览。");
@@ -522,14 +567,13 @@ const BoardFlow = (() => {
           throw new Error("生成接口已变更，请重新确认。");
       };
       check();
-      if (image) {
-        modal.close();
-        drawImage(original, c.id, root + "/render", { ...args, id, revision: row.revision });
-        return;
-      }
       commit.textContent = "正在提交…";
       try {
-        {
+        if (image) {
+          await draw(root + "/render", { ...args, id, revision: row.revision });
+          modal.close();
+          if (chosen.size === 1 && chosen.has(c.id)) choose([]);
+        } else {
           const files = [];
           for (const url of urls) {
             const res = await fetch(url + "?full=1");
@@ -541,12 +585,10 @@ const BoardFlow = (() => {
           check();
           await generate(c, plan.prompt, count, { files, draft, mode: use, accepted: () => modal.close() });
         }
-      } finally { commit.textContent = doing; }
+      } finally { commit.textContent = doing(); }
     }, "main");
     commit.id = "flow-confirm";
     commit.disabled = !!error;
-    const source = !image && id !== (plan.model || personal("video")) ? "本次选择" : origin(c, operation + "Model");
-    const heading = el("strong", {}, [source, format(row), row && modelFee({ ...row, category: operation })].filter(Boolean).join(" · "));
     const pay =
       "确认后把" + (thumbnails.childElementCount ? "文字和上方素材" : "文字") + "发给所选模型。" + (row ? payNote({ ...row, category: operation }) + "。" : "");
     open(image ? "确认生图输入" : "确认视频输入", heading,
@@ -554,6 +596,6 @@ const BoardFlow = (() => {
       ...(videoOnly ? [note("视频面板临时上传的素材仅用于视频。生图请使用画布连线添加参考图。")] : []),
       toggle, warning, ...(error ? (warning.hidden ? [el("p", { className: "flow-bad", textContent: error })] : []) : [note(pay)]), commit);
   }
-  return { badge, tick, snapshot, reset, arrange, special, group, duplicate, menu, profile, face, ports, edges, dock,
+  return { badge, tick, running, draw, settle, sketch, snapshot, reset, arrange, special, group, duplicate, menu, profile, face, ports, edges, dock,
     inputs, engineFor, pinnedEngine, settings, hasContext, review, upscale, value };
 })();

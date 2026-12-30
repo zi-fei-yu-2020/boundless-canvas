@@ -146,7 +146,16 @@
 
 ## 视频接口和任务
 
-网站只调用所选视频接口。支持媒体任务、视频网关、简易协议、JSON 视频任务、Grok Imagine 和 Seedance 方舟协议。自动识别时只查询模型目录。
+网站使用所选供应商的接口。自动识别会读取模型目录或站点能力说明。部分视频网关和任务式站点的能力会定期刷新，可用路径和能力记录保存在数据卷的 `abilities.json`。自动模式下，服务商明确表示路径不匹配时会尝试其他兼容协议。任务式站点通过 `/api/v1/jobs` 生成视频，只写文字时可能先调用该站的画图接口生成首帧，额外消耗画图额度。
+
+从 v2.0.12 升级到 v2.0.13 时，请等生成和导出任务完成后再停服。图片任务记录保存在 `drawings.json`。关闭浏览器不会打断后台生图，但服务重启时未完成的图片任务需要先核对作品和服务商记录，再决定是否重新提交。
+
+使用内置页面配置模型的用户无需手动迁移。自行调用旧版配置接口的脚本需要更新请求路径和请求体。
+
+| 用途 | 已移除的旧入口 | 新入口 |
+|---|---|---|
+| 管理共享配置 | `/api/admin/channels`、`/api/admin/models`、`/api/admin/shared-models` 及其子路径 | 读取 `GET /api/admin/directory`，通过 `/api/admin/suppliers/{action}` 和 `/api/admin/directory/{action}` 管理供应商和模型 |
+| 管理个人配置 | `/api/my-config`、`/api/my-config/models`、`/api/my-config/test`、`/api/my-config/delete`、`GET /api/my-config/connections` | 读取 `GET /api/my-config/state`，通过 `/api/my-config/suppliers/{action}` 和 `/api/my-config/connections/{action}` 管理供应商和模型 |
 
 - 生成请求发出前可以取消。发出后不能取消，也不退当天额度，因为对方可能已经受理并扣费。
 - 对方接了单但本站没取到成片时，作品上会出现「重新取片」，用原任务号再取一次，不另外下单。原接口改过地址或密钥后不再提供。

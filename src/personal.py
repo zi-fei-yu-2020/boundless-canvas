@@ -3,12 +3,10 @@ import http.client
 import ipaddress
 import json
 import os
-import re
 import socket
 import ssl
 import threading
 import urllib.parse
-import uuid
 
 from cryptography.fernet import Fernet
 
@@ -40,7 +38,9 @@ def public_ip(address):
 def clean_url(value):
     if not isinstance(value, str):
         raise Fail(400, "请填写视频网关地址。")
-    value = value.strip()
+    value = value.strip().strip("\"'<>").strip()
+    if value and "://" not in value:
+        value = "https://" + value
     try:
         parts = endpoint(value)
     except channels.ApiFail as e:
@@ -83,79 +83,29 @@ class PublicHttp(channels.Http):
 
     def _send(self, method, url, headers, data=None, timeout=60):
         parts = endpoint(url)
-        conn = PublicConnection(parts.hostname, parts.port, timeout=timeout, context=self.context)
         target = urllib.parse.urlunsplit(("", "", parts.path or "/", parts.query, ""))
-        try:
-            conn.request(method, target, data, headers)
-            with conn.getresponse() as reply:
-                limit = (256 if timeout >= 180 else 4) << 20
-                raw = reply.read(limit + 1)
-                if len(raw) > limit:
-                    raise channels.ApiFail("接口返回的内容过大。")
-                return reply.status, reply.headers, raw
-        except (OSError, http.client.HTTPException, ValueError):
-            raise channels.Unreachable("暂时无法连接，请检查网关地址和证书。", sent=True) from None
-        finally:
-            conn.close()
-
-
-def minimax(model):
-    return isinstance(model, str) and len(model) <= 80 and bool(re.fullmatch(
-        r"(?i)(?:minimax[/_.-](?:minimax[-_.])?(?:h3|hailuo|video|i2v)|h3|hailuo)(?:[-_.][\w.-]+)?", model))
-
-
-def choices(url, http):
-    try:
-        return [{"id": m["id"], "label": str(m["label"])[:100]} for m in channels.choices(url, http)
-                if minimax(m["id"])]
-    except (TypeError, ValueError):
-        raise Fail(400, "网关返回的模型列表格式有误。") from None
-
-
-def candidate(body, old):
-    old = old or {}
-    if any(not isinstance(v, str) for v in body.values()):
-        raise Fail(400, "请检查接口配置格式。")
-    url = clean_url(body.get("base_url", old.get("base_url")))
-    key = channels.clean_key(body.get("api_key"), False)
-    if not key:
-        if not old:
-            raise Fail(400, "请填写 API 密钥。")
-        if url != old["base_url"]:
-            raise Fail(400, "更换地址后请重新填写密钥。")
-        key = old["api_key"]
-    if not key.isascii() or not key.isprintable():
-        raise Fail(400, "密钥格式不正确。")
-    model = channels.clean_model(body.get("model", old.get("model")))
-    if not minimax(model):
-        raise Fail(400, "请选择 MiniMax 图生视频模型。")
-    return {"base_url": url, "api_key": key, "kind": "gateway", "enabled": True, "model": model,
-            "auth": channels.clean_auth(body.get("auth", old.get("auth"))), "revision": uuid.uuid4().hex}
-
-
-def verify(row, http):
-    try:
-        result = channels.probe(row, http)
-        if result["ok"] is False or result.get("catalog") == "unlisted":
-            return {"ok": False, "detail": "密钥未通过验证，请检查密钥和鉴权方式。" if result.get("status") in (401, 403)
-                    else "验证未通过，请检查网关地址、密钥和模型。"}
-        known = channels.models(row["base_url"], http)
-        match = next((m for m in known if m["id"] == row["model"]), None)
-        if not known and row["model"] not in channels.OFFICIAL:
-            return {"ok": False, "detail": "网关未返回模型列表，请选择预设模型。"}
-        if known and (not match or not {"image_to_video", "first_last_frame"}.intersection(match.get("modes") or [])):
-            return {"ok": False, "detail": "这个网关没有提供所选的图生视频模型。"}
-        for field in ("resolutions", "ratios"):
-            values = result.get(field) or []
-            pattern = r"[1-9]\d{0,3}:[1-9]\d{0,3}" if field == "ratios" else r"(?i)[1-9]\d{0,4}[pk]?"
-            row[field] = [v for v in values if isinstance(v, str) and re.fullmatch(pattern, v)][:20]
-        lo, hi = max(1, int(result.get("min_s", 1))), min(60, int(result.get("max_s", 30)))
-        if lo > hi:
-            raise ValueError
-        row.update(min_s=lo, max_s=hi)
-    except (ValueError, TypeError, OverflowError, channels.ApiFail):
-        return {"ok": False, "detail": "无法读取模型信息，请检查视频网关地址。"}
-    return {"ok": True, "detail": "密钥与模型验证通过。" if match else "密钥验证通过，网关未返回模型列表，模型尚未确认。"}
+        for again in range(3):
+            if again:
+                self.sleep(again)
+            conn, sent = PublicConnection(parts.hostname, parts.port, timeout=15, context=self.context), False
+            try:
+                conn.connect()          # 连接和证书校验都过了，才把请求发出去
+                if conn.sock:
+                    conn.sock.settimeout(channels.patience(method, timeout))
+                sent = True
+                conn.request(method, target, data, headers)
+                with conn.getresponse() as reply:
+                    limit = (256 if timeout >= 180 else 4) << 20
+                    raw = reply.read(limit + 1)
+                    if len(raw) > limit:
+                        raise channels.ApiFail("接口返回的内容过大。")
+                    return reply.status, reply.headers, raw
+            except (OSError, http.client.HTTPException, ValueError):
+                if sent and method != "GET":
+                    break               # 说不准对方收到没有，不自动重发
+            finally:
+                conn.close()
+        raise channels.Unreachable("连不上服务商，多半是线路不稳，请稍后再试。一直这样就检查一下接口地址。", sent=sent)
 
 
 class Settings:
@@ -219,18 +169,10 @@ class Settings:
 def public(row):
     if row.get("protocol"):
         return {"id": row["id"], "name": row["name"], "kind": row["kind"], "model": row["model"],
-                "tiers": channels.offers(row), "prices": {}, "resolutions": row["resolutions"],
-                "ratios": row["ratios"], "min_s": row["min_s"], "max_s": row["max_s"],
+                "tiers": channels.offers(row), "prices": {}, **video.limits(row), "size_prices": row.get("size_prices") or {},
                 "typical_s": row.get("typical_s", 180), "revision": row["revision"],
                 **video.options(row), "price": row.get("price", ""), "currency": row.get("currency", "CNY")}
     return {**video.options(row), "id": "personal", "name": "我的接口", "kind": "gateway", "model": row["model"],
             "tiers": channels.offers(row), "prices": channels.prices_for(row["model"]),
-            "resolutions": row["resolutions"], "ratios": row["ratios"], "min_s": row["min_s"], "max_s": row["max_s"],
+            **video.limits(row), "size_prices": row.get("size_prices") or {},
             "typical_s": row.get("typical_s", 180), "revision": row["revision"]}
-
-
-def editor(row):
-    if not row:
-        return {"configured": False}
-    return {"configured": True, "base_url": row["base_url"], "auth": row["auth"], "model": row["model"],
-            "api_key": channels.masked(row["api_key"]), "checked": row.get("checked")}

@@ -197,7 +197,8 @@ def test_backup_model_edit_does_not_switch_default(world):
     second = save(a, "text", base_url=SECOND)
     assert a.post(PATH + "/save", json={**first, "name": "备用"}).status_code == 200
     assert a.get(PATH).json()["defaults"]["text"] == second["id"]
-    assert a.post(PATH + "/save", json=config("video", model="words")).status_code == 400
+    words = save(a, "video", model="words")          # 只能文生视频的模型也能用
+    assert words["model"] == "words"
     assert not gate.orders
 
 

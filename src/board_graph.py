@@ -5,7 +5,7 @@ from library import profile_version
 SOURCES = {"text", "character", "scene", "image"}
 TARGETS = {"generate", "image"}
 PROFILES = {"character", "scene"}
-FIELDS = {"prompt": 2000, "negative": 1000, "style": 200, "ratio": 10,
+FIELDS = {"prompt": 2000, "negative": 1000, "style": 200, "ratio": 10, "videoSize": 24,
           "textModel": 100, "imageModel": 100, "videoModel": 100}
 
 
@@ -69,7 +69,7 @@ def plan(board, profiles, target, operation, draft):
     """只读，固定来源版本。每个输入只取一次，按连线顺序加入。"""
     cards = {c["id"]: c for c in board["cards"]}
     node = cards.get(target) if isinstance(target, str) else None
-    if not node or node["type"] not in TARGETS or operation not in ("image", "video"):
+    if not node or node["type"] not in TARGETS and not (node["type"] == "text" and operation == "video") or operation not in ("image", "video"):
         raise Fail(400, "请选择图片或生图节点。")
     if not isinstance(draft, str) or len(draft) > 5000:
         raise Fail(400, "请检查节点提示词。")
@@ -100,5 +100,6 @@ def plan(board, profiles, target, operation, draft):
     sources = list(dict.fromkeys(refs))
     if operation == "video" and node["type"] == "image":
         sources = [aid for aid in sources if aid != node["asset"]]
-    return {"prompt": prompt, "sources": sources, "nodes": ids, "revision": board["rev"],
+    return {"prompt": prompt, "sources": sources, "nodes": ids, "revision": board["rev"], "size": settings.get("videoSize", ""),
+            "ratio": settings.get("ratio", "") if operation == "image" else "",
             "model": settings.get(operation + "Model", ""), "node": target, "board": board["id"]}

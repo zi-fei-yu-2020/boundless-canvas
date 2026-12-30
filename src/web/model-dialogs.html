@@ -5,8 +5,8 @@
     </header>
     <fieldset id="supplier-fields" class="content">
       <div class="field"><label for="endpoint">接口地址</label>
-        <input id="endpoint" type="url" required maxlength="300" placeholder="粘贴服务商提供的接口地址" autocomplete="off" spellcheck="false">
-        <small id="endpoint-hint">填写公网 HTTPS 地址，可包含 /v1。</small></div>
+        <input id="endpoint" type="text" inputmode="url" autocapitalize="off" required maxlength="300" placeholder="粘贴服务商提供的接口地址" autocomplete="off" spellcheck="false">
+        <small id="endpoint-hint">粘贴网址就行，接口文档或带 /v1 的地址也认得。</small></div>
       <div class="field"><label for="secret">API 密钥</label>
         <input id="secret" type="password" minlength="8" maxlength="500" autocomplete="new-password" placeholder="粘贴服务商提供的密钥">
         <small id="secret-note">密钥加密保存，同一供应商的模型共用这把密钥。</small></div>
@@ -27,13 +27,18 @@
       <div class="field"><label for="supplier">供应商</label><select required id="supplier"></select></div>
       <input type="hidden" id="category" value="auto">
       <div class="field">
-        <div class="model-line"><label for="model-id">选择模型</label><button type="button" id="catalog">刷新列表</button></div>
+        <div class="model-line"><label for="model-id" id="model-label">选择模型</label><button type="button" id="catalog">刷新列表</button></div>
         <input id="model-id" required maxlength="180" placeholder="搜索模型或输入完整 ID" autocomplete="off" spellcheck="false">
         <div id="model-filters" role="group" aria-label="按用途筛选"></div>
+        <div id="picked-models" role="group" aria-label="已选的模型" hidden></div>
         <small id="catalog-note" role="status"></small>
         <div id="catalog-list" hidden></div>
         <div id="suggestions" aria-label="常用模型"></div>
       </div>
+      <fieldset class="field" id="text-tools" hidden>
+        <legend class="sr">看图能力</legend>
+        <label><input type="checkbox" value="vision">这个模型能看图，用于反推提示词和看图描述</label>
+      </fieldset>
       <div class="field"><label for="nickname">显示名称 <small>选填</small></label>
         <input id="nickname" maxlength="40" placeholder="默认使用模型 ID" autocomplete="off"></div>
       <details class="advanced"><summary>高级设置 <span id="scheme-name"></span></summary>
@@ -41,14 +46,9 @@
           <small id="address-note"></small></div>
         <div class="field"><label for="scheme">鉴权方式</label>
           <select id="scheme"><option value="auto">自动识别</option><option value="bearer">Bearer</option><option value="x-api-key">X-API-Key</option><option value="x-goog-api-key">X-Goog-Api-Key</option></select></div>
-        <fieldset class="field" id="text-tools" hidden>
-          <legend>看图能力</legend>
-          <label><input type="checkbox" value="vision">支持图片理解和反推提示词</label>
-          <small>请按服务商文档开启。仅在你主动选择看图时发送图片。</small>
-        </fieldset>
         <fieldset class="field" id="image-tools" hidden>
           <legend>额外编辑工具</legend>
-          <small>普通图生图无需勾选。以下工具按服务商支持情况开启。</small>
+          <small>已按模型自动勾选，普通图生图不用管。</small>
           <label><input type="checkbox" value="inpaint">局部重绘 · 透明蒙版</label>
           <label><input type="checkbox" value="outpaint">扩图 · 透明蒙版</label>
           <label><input type="checkbox" value="cutout">自动去背景 · 透明 PNG</label>
@@ -56,10 +56,13 @@
         <div class="pair"><div class="field"><label for="unit-price" id="price-title">预估单价</label>
           <input inputmode="decimal" id="unit-price" maxlength="15" placeholder="留空为未知"></div>
           <div class="field"><label for="currency">币种</label><select id="currency"><option>CNY</option><option>USD</option></select></div></div>
+        <div class="field" id="size-prices"></div>
       </details>
+      <div class="field" id="default-line"><label><input type="checkbox" id="make-default">设为默认模型</label>
+        <small>这种用途还没有默认模型时，会自动设上。</small></div>
       <p id="model-error" class="problem" role="alert" hidden></p>
     </fieldset>
     <footer><button type="button" class="quiet danger" id="remove-model" hidden>删除模型</button>
-      <button type="button" class="quiet close">取消</button><button type="submit" class="main" id="save-model">保存并设为默认</button></footer>
+      <button type="button" class="quiet close">取消</button><button type="submit" class="main" id="save-model">添加模型</button></footer>
   </form>
 </dialog>

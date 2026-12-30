@@ -5,8 +5,8 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
   const root = site ? "/api/admin" : "/api/my-config";
   const protocols = {
     text: { chat: "Chat Completions", responses: "Responses", messages: "Anthropic Messages", gemini: "Gemini 原生" },
-    image: { "wan-image": "万相 · 图片生成与编辑", "images-multi": "Images · 生成与编辑", gemini: "Gemini 原生生图" },
-    video: { "media-task": "媒体任务 · /v1/media/generations", "videos-json": "视频任务 · /v1/videos JSON", gateway: "视频网关 · 上传素材", grok: "Grok Imagine · xAI", seedance: "Seedance · 方舟 / ModelArk", "fastai-video": "FastAI 视频网关", simple: "简易视频接口" }
+    image: { "images-multi": "Images · 生成与编辑", "chat-image": "对话接口出图 · /v1/chat/completions", gemini: "Gemini 原生生图", "wan-image": "万相 · 图片生成与编辑", "job-draw": "任务式视频站 · 自带画图" },
+    video: { "job-api": "任务式视频站 · /api/v1/jobs", "video-generations": "视频任务 · /v1/video/generations", "openai-video": "OpenAI Videos · 表单上传", "media-task": "媒体任务 · /v1/media/generations", "videos-json": "视频任务 · /v1/videos JSON", gateway: "视频网关 · 上传素材", grok: "Grok Imagine · xAI", seedance: "Seedance · 方舟 / ModelArk", "fastai-video": "FastAI 视频网关", simple: "简易视频接口" }
   };
   const categories = { text: "文字", image: "图片", video: "视频" };
   const grokIds = ["grok-imagine-video-1.5", "grok-imagine-video-1.5-lite", "grok-imagine-video"];
@@ -115,14 +115,14 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
       for (const group of groups) {
         const items = group.items.filter((m) => m.category === kind && m.enabled !== false);
         if (!items.length) continue;
-        const source = group.shared ? "管理员共享 · " + group.name : group.name;
+        const source = group.shared ? (group.name === "共享模型" ? "站点共享" : "站点共享 · " + group.name) : group.name;
         const section = el("optgroup", { label: source });
         for (const m of items) {
           const title = m.name || m.model || label;
           const duplicate = items.some((other) => other.id !== m.id && (other.name || other.model) === title);
           const route = kind === "video" && channelList().find(c => c.id === m.id);
           const detail = [duplicate ? titleOf(m) : title, route && videoFeatures(route)].filter(Boolean).join(" · ");
-          section.append(option(m.id, source + " / " + detail));
+          section.append(option(m.id, detail));
         }
         select.append(section);
       }
@@ -175,7 +175,8 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         }
         const extra = [];
         const route = item.category === "video" ? channelList().find(c => c.id === item.id) : null;
-        const facts = [route ? videoFeatures(route) : item.automatic && "自动适配", item.price && modelFee(item)];
+        const facts = [route ? videoFeatures(route) : item.automatic && "自动适配",
+          item.price && modelFee(item), Object.keys(item.size_prices || {}).length > 0 && "按清晰度计价"];
         if (site) {
           const toggle = el("input", { type: "checkbox", role: "switch", checked: item.enabled,
             ariaLabel: "启用 " + titleOf(item) });
@@ -273,17 +274,19 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     $("supplier-dialog").scrollTop = 0;
     $(row ? "supplier-name" : "endpoint").focus();
   }
+  const asUrl = (text) => new URL(/^[a-z]+:[/][/]/i.test(text.trim()) ? text.trim() : "https://" + text.trim());
   $("endpoint").oninput = () => {
     try {
-      $("supplier-name").placeholder = new URL($("endpoint").value).hostname.replace(/^www[.]/, "");
+      $("supplier-name").placeholder = asUrl($("endpoint").value).hostname.replace(/^www[.]/, "");
     } catch { $("supplier-name").placeholder = "默认使用接口域名"; }
   };
   function submitSupplier(action, old = editingSupplier) {
     const body = { id: old?.id || "", revision: old?.revision || "" };
+    if (action === "delete") body.cascade = "1";
     if (action === "save") {
       Object.assign(body, { name: $("supplier-name").value.trim(), base_url: $("endpoint").value.trim(), api_key: $("secret").value.trim() });
       if (old && !body.api_key) {
-        const from = new URL(old.base_url), to = new URL(body.base_url);
+        const from = new URL(old.base_url), to = asUrl(body.base_url);
         if (from.origin !== to.origin) {
           const warning = to.protocol === "http:" ? "新地址使用 HTTP，密钥将以明文传输。\n" : "";
           if (!confirm(`接口地址将从 ${from.origin} 改为 ${to.origin}。\n${warning}确认允许新地址使用现有密钥吗？`)) return;
@@ -303,19 +306,25 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
   $("supplier-form").onsubmit = (e) => { e.preventDefault(); submitSupplier("save"); };
   $("supplier-dialog").onclose = () => { $("secret").value = ""; };
   function removeSupplier(group) {
-    if (group.items.length) {
-      const text = "请先移走或删除「" + group.name + "」下的模型。";
-      if ($("supplier-dialog").open) report("supplier-error", text);
-      else alert(text);
-      return;
-    }
-    if (confirm("确认删除供应商「" + group.name + "」和密钥？")) submitSupplier("delete", group);
+    const count = (site ? data().models : rows()).filter((m) => !m.shared && m.supplier === group.id).length;
+    const text = "确认删除供应商「" + group.name + "」" + (count ? "和它下面的 " + count + " 个模型" : "") + "？密钥会一起删除，已有作品会保留。";
+    if (confirm(text)) submitSupplier("delete", group);
   }
   $("remove-supplier").onclick = () => removeSupplier(editingSupplier);
 
+  // 添加时可以一次勾选多个；编辑时只有一个，写在输入框里
+  const picked = new Map();
+  let shownKind = null, toolsTouched = false;
+  const toolBoxes = () => [...document.querySelectorAll("#text-tools input, #image-tools input")];
+  function setTools(tools) {
+    for (const input of toolBoxes()) input.checked = (tools || "").split(",").includes(input.value);
+  }
   function openModel(supplier, kind, row = null) {
     editingModel = row;
     $("connection").reset();
+    picked.clear();
+    shownKind = null;
+    toolsTouched = false;
     modelSuppliers = suppliers();
     $("supplier").replaceChildren(...modelSuppliers.map((s) => option(s.id, s.name)));
     $("supplier").value = supplier.id;
@@ -323,15 +332,16 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     filter = kind === "auto" ? "" : kind;
     $("model-title").textContent = (row ? "编辑" : "添加") + (site ? "共享模型" : "模型");
     $("model-id").value = row?.model || "";
+    $("model-label").textContent = row ? "模型" : "选择模型，可以一次勾选多个";
     $("nickname").value = row?.name === row?.model ? "" : row?.name || "";
     $("remove-model").hidden = !row;
-    $("save-model").textContent = row ? "保存修改" : site ? "保存并设为共享默认" : "保存并设为默认";
+    $("default-line").hidden = !!row;
     $("unit-price").value = row?.price || "";
     $("currency").value = row?.currency || "CNY";
+    $("size-prices").replaceChildren();
+    $("size-prices").dataset.key = "";
     $("connection").querySelector("details").open = false;
-    for (const input of document.querySelectorAll("#text-tools input, #image-tools input")) {
-      input.checked = (row?.tools || "").split(",").includes(input.value);
-    }
+    setTools(row?.tools);
     catalog = [];
     catalogMessage = "";
     const automatic = !row || row.automatic || (row.automatic == null &&
@@ -343,19 +353,23 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     loadCatalog();
     if (!row && matchMedia("(pointer: fine)").matches) $("model-id").focus({ preventScroll: true });
   }
+  // 当前表单说的是哪个模型。勾了多个时没有单独的一个
+  const modelValue = () => picked.size === 1 ? [...picked.keys()][0] : picked.size ? "" : $("model-id").value.trim();
   function currentChoice() {
-    const id = $("model-id").value.trim();
-    return catalog.find((m) => m.id === id);
+    const id = modelValue();
+    return picked.get(id) || catalog.find((m) => m.id === id);
   }
   function savedChoice() {
     return editingModel?.supplier === $("supplier").value &&
       editingModel.model === $("model-id").value.trim() ? editingModel : null;
   }
   function activeKind() {
-    return $("category").value === "auto" ? currentChoice()?.category : $("category").value;
+    const choice = currentChoice();
+    if (!editingModel && choice?.category) return choice.category;
+    return $("category").value === "auto" ? choice?.category : $("category").value;
   }
   function categoryChanged(row) {
-    const kind = activeKind();
+    const kind = shownKind = activeKind();
     const options = protocols[kind] || {};
     $("protocol").replaceChildren(option("auto", "自动识别"),
       ...Object.entries(options).map(([id, title]) => option(id, title)));
@@ -364,29 +378,54 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     $("price-title").textContent = kind ? "预估单价 · 每" + ({ text: "次", image: "张", video: "秒" })[kind] : "预估单价";
     protocolChanged();
   }
+  const choiceChanged = () => activeKind() !== shownKind ? categoryChanged() : protocolChanged();
   function protocolChanged() {
     const kind = activeKind(), automatic = $("protocol").value === "auto";
     const match = currentChoice();
     const previous = savedChoice();
     const p = automatic ? (match?.category === kind && match?.protocol || previous?.protocol) : $("protocol").value;
-    const simple = site && p === "simple";
-    $("model-id").required = !simple;
+    const simple = site && p === "simple", several = picked.size > 1;
+    $("model-id").required = !simple && !picked.size;
     $("model-id").placeholder = simple ? "可留空，使用服务端默认模型" : "搜索模型或输入完整 ID";
-    $("text-tools").hidden = kind !== "text";
+    $("nickname").closest(".field").hidden = $("connection").querySelector("details").hidden = several;
+    $("text-tools").hidden = several || kind !== "text";
     $("image-tools").hidden = p !== "images-multi";
     $("scheme").querySelector('[value="x-goog-api-key"]').hidden = p !== "gemini";
     if (p !== "gemini" && $("scheme").value === "x-goog-api-key") $("scheme").value = "auto";
-    $("scheme-name").textContent = automatic && $("scheme").value === "auto" ? "自动适配" : "手动设置";
-    const note = videoProtocol(p)?.note || ({
+    $("scheme-name").textContent = automatic && $("scheme").value === "auto" ? "一般不用改" : "手动设置";
+    const note = ({
       "media-task": "通过 /v1/media/generations 创建视频任务，按任务号查询结果。",
       "fastai-video": "使用此供应商的密钥访问 video.fastaitoken.com。",
       gateway: "使用素材上传接口和 /v1/videos/generations。",
+      "job-api": "向 /api/v1/jobs 提交，画质档位当作清晰度。只写文字时先用它自己的画图接口画一张首帧。",
       simple: "使用本站约定的 /v1/videos 格式。",
       gemini: "原生 Gemini 接口将自动补全 /v1beta。",
       "images-multi": "根据参考图数量自动选择文生图、单图或多图编辑。"
     })[p] || "";
     const title = protocols[kind]?.[p];
-    $("address-note").textContent = automatic ? (title ? "自动适配 · " + title : "选择模型后自动匹配，也可以先指定用途。") : note;
+    $("address-note").textContent = automatic ? (title ? "自动适配 · " + title : "选择模型后自动匹配。") : note;
+    $("save-model").textContent = editingModel ? "保存修改" : several ? "添加 " + picked.size + " 个模型" : "添加模型";
+    drawSizePrices(kind === "video" ? sizesOf(match) : []);
+  }
+  function sizesOf(match) {
+    const route = editingModel && channelList().find((c) => c.id === editingModel.id);
+    const sizes = match?.sizes?.length ? match.sizes : route?.resolutions || [];
+    return [...new Set([...sizes, ...Object.keys(savedChoice()?.size_prices || {})])];
+  }
+  // 不同清晰度价钱不一样的，可以分别填
+  function drawSizePrices(sizes) {
+    const box = $("size-prices"), key = sizes.length > 1 || Object.keys(savedChoice()?.size_prices || {}).length
+      ? JSON.stringify([modelValue(), sizes]) : "";
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.replaceChildren();
+    if (!key) return;
+    box.append(el("small", { textContent: "各清晰度价钱不同时分别填，留空的按上面的单价算。" }),
+      el("div", { className: "size-grid" }, ...sizes.map((size) => {
+        const input = el("input", { inputMode: "decimal", maxLength: 15, placeholder: "同上", value: savedChoice()?.size_prices?.[size] || "" });
+        input.dataset.size = size;
+        return el("label", {}, size, input);
+      })));
   }
 
   function providerBody() {
@@ -409,30 +448,38 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
       if (ticket !== catalogTicket) return;
       catalog = response.models.map((m) => typeof m === "string" ? { id: m, category: activeKind() } : m);
       catalogMessage = catalog.length ? "" : "供应商未返回模型，可手动输入完整 ID。";
+      // 整站就几个模型的，直接替用户勾上
+      const fresh = catalog.filter((m) => m.category && !added(m.id) && (!filter || m.category === filter));
+      if (!editingModel && catalog.length <= 3 && !picked.size && !$("model-id").value.trim()) for (const m of fresh) picked.set(m.id, m);
     } catch (error) {
       if (ticket !== catalogTicket) return;
       catalogMessage = error.message + " 也可以手动填写模型 ID。";
     } finally {
       if (ticket === catalogTicket) {
         $("catalog").disabled = false;
-        if ($("category").value === "auto" && $("protocol").value === "auto") categoryChanged();
+        if ($("protocol").value === "auto") choiceChanged();
         else protocolChanged();
+        if (!editingModel && !toolsTouched) setTools(currentChoice()?.tools);
         renderCatalog();
       }
     }
   }
+  const added = (id) => (site ? data().models : rows()).some((m) => !m.shared && m.supplier === $("supplier").value && m.model === id);
   function pickModel(item) {
-    if (!editingModel && item.category && $("category").value !== item.category) {
-      $("category").value = filter = item.category;
-      categoryChanged();
+    if (editingModel) $("model-id").value = item.id;
+    else if (picked.has(item.id)) picked.delete(item.id);
+    else {
+      picked.set(item.id, { ...item, category: item.category || filter });
+      if (!catalog.some((m) => m.id === item.id)) $("model-id").value = "";      // 手输的已经收进来了
     }
-    $("model-id").value = item.id;
-    if ($("category").value === "auto") categoryChanged();
-    else protocolChanged();
+    toolsTouched = false;
+    if (currentChoice()) setTools(currentChoice().tools);
+    choiceChanged();
     report("model-error");
+    const top = $("catalog-list").scrollTop;
     renderCatalog();
-    if (matchMedia("(pointer: fine)").matches) $("model-id").focus({ preventScroll: true });
-    else $("model-id").blur();
+    $("catalog-list").scrollTop = top;
+    if (editingModel && !matchMedia("(pointer: fine)").matches) $("model-id").blur();
   }
   function renderCatalog() {
     const simplify = (s) => s.toLowerCase().replace(/[ _-]+/g, "");
@@ -443,28 +490,43 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
       (!filter || !m.category || m.category === filter));
     const filters = $("model-filters");
     filters.hidden = !!editingModel;
+    $("picked-models").hidden = !picked.size;
+    $("picked-models").replaceChildren(...[...picked.values()].map((m) => {
+      const chip = button(m.id, () => pickModel(m), "preset");
+      chip.title = chip.ariaLabel = "取消选择 " + m.id;
+      chip.append(icon("x"));
+      return chip;
+    }));
     filters.replaceChildren(...Object.entries({ "": "全部", ...categories }).map(([id, label]) => {
       const tab = button(label, () => {
         if (filter === id) return;
         filter = id;
         $("category").value = id || "auto";
-        if (choice?.category && id && choice.category !== id) $("model-id").value = "";
-        categoryChanged();
+        choiceChanged();
         renderCatalog();
       }, "model-filter");
       tab.setAttribute("aria-pressed", String(filter === id));
       return tab;
     }));
     const list = $("catalog-list");
-    list.hidden = !matches.length;
+    const manual = !editingModel && value && !catalog.some((m) => m.id === value) && !picked.has(value);
+    list.hidden = !matches.length && !manual;
     const items = matches.slice(0, 100).map((m) => {
-      const btn = button("", () => pickModel(m), "catalog-item");
+      const btn = button("", () => pickModel(m), "catalog-item"), had = !editingModel && added(m.id);
+      const on = editingModel ? m.id === value : picked.has(m.id);
+      const facts = had ? "已添加" : m.category === "video" && m.inputs ? videoFeatures(m) : (m.tools || "").includes("vision") ? "能看图" : "";
       btn.append(el("span", { className: "kind " + (m.category || ""), textContent: categories[m.category] || "其他" }),
-        el("span", { textContent: m.id }));
-      btn.setAttribute("aria-pressed", String(m.id === value));
-      if (m.id === value) btn.append(icon("check"));
+        el("span", {}, m.id, ...(facts ? [el("small", { textContent: facts })] : [])));
+      btn.disabled = had;
+      btn.setAttribute("aria-pressed", String(on));
+      if (on) btn.append(icon("check"));
       return btn;
     });
+    if (manual) {
+      const btn = button("", () => pickModel({ id: value, category: filter }), "catalog-item");
+      btn.append(el("span", { className: "kind", textContent: "手填" }), el("span", { textContent: "使用「" + value + "」" }));
+      items.push(btn);
+    }
     list.replaceChildren(...items);
     list.scrollTop = 0;
     const p = $("protocol").value;
@@ -473,13 +535,13 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
       button(id, () => pickModel({ id, category: "video" }), "preset")));
     $("suggestions").hidden = !presets.length;
     let note = matches.length > 100 ? "匹配 " + matches.length + " 个，显示前 100 个，可继续搜索。" :
-      matches.length ? "可选 " + matches.length + " 个模型，也可手动输入完整 ID。" : "目录中未匹配，可手动输入完整 ID。";
+      matches.length ? "可选 " + matches.length + " 个模型，也可手动输入完整 ID。" : "列表里没有匹配的，可手动输入完整 ID。";
     if (choice && !choice.category && !activeKind()) note = "模型未标明用途，请选择文字、图片或视频。";
     if (/^minimax-h3-(std|turbo)$/i.test(value) && choice?.protocol === "media-task") note = "添加素材后，服务商会通过临时链接读取本次使用的素材。";
     $("catalog-note").textContent = catalogMessage || note;
   }
   function modelBody() {
-    const model = $("model-id").value.trim();
+    const model = modelValue();
     const choice = currentChoice();
     const category = activeKind() || "auto";
     const automatic = $("protocol").value === "auto";
@@ -489,12 +551,21 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     const matched = automatic && match?.protocol;
     const protocol = matched || $("protocol").value;
     const auth = $("scheme").value === "auto" && matched ? match.auth : $("scheme").value;
-    return { id: editingModel?.id || "", revision: editingModel?.revision || "", ...providerBody(), category,
+    const body = { id: editingModel?.id || "", revision: editingModel?.revision || "", ...providerBody(), category,
       protocol, auth, automatic: automatic && $("scheme").value === "auto" ? "1" : "0",
       model, name: $("nickname").value.trim() || Array.from(model).slice(0,40).join(""),
-      price: $("unit-price").value.trim(), currency: $("currency").value,
-      tools: [...document.querySelectorAll("#image-tools:not([hidden]) input:checked, #text-tools:not([hidden]) input:checked")].map((x) => x.value).join(",") };
+      price: $("unit-price").value.trim(), currency: $("currency").value };
+    if (category === "video") body.size_prices = [...$("size-prices").querySelectorAll("input")]
+      .filter((x) => x.value.trim()).map((x) => x.dataset.size + "=" + x.value.trim()).join(";");
+    // 手填的模型没有能力说明，没动过勾选就交给服务端按名字判断
+    if (editingModel || toolsTouched || choice?.tools != null) body.tools =
+      [...document.querySelectorAll("#image-tools:not([hidden]) input:checked, #text-tools:not([hidden]) input:checked")].map((x) => x.value).join(",");
+    return body;
   }
+  // 勾了多个时，每个都用自动识别出的方式
+  const quickBody = (m) => ({ id: "", revision: "", ...providerBody(), category: m.category || "auto", protocol: m.protocol || "auto",
+    auth: m.auth || "auto", automatic: "1", model: m.id, name: Array.from(m.id).slice(0, 40).join(""), price: "", currency: "CNY",
+    ...(m.tools != null ? { tools: m.tools } : {}) });
   const modelPath = site ? "/api/admin/directory/" : "/api/my-config/connections/";
   function removeModel(item) {
     const warning = selected(item.category) === item.id ? "当前默认模型将被移除。" : "";
@@ -508,23 +579,47 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
   }
   function submitModel() {
     run(async () => {
-      const body = modelBody();
-      if (["auto", "video"].includes(body.category) && !currentChoice()) {
-        const canonical = grokIds.find((id) => id.replaceAll("-", " ") === body.model.toLowerCase());
-        if (canonical && (body.protocol === "auto" || (suggestions[body.protocol] || []).includes(canonical))) body.model = canonical;
+      const bodies = picked.size > 1 ? [...picked.values()].map(quickBody) : [modelBody()];
+      const first = new Set(), saved = [], failed = [];
+      for (const [i, body] of bodies.entries()) {
+        if (["auto", "video"].includes(body.category) && !currentChoice()) {
+          const canonical = grokIds.find((id) => id.replaceAll("-", " ") === body.model.toLowerCase());
+          if (canonical && (body.protocol === "auto" || (suggestions[body.protocol] || []).includes(canonical))) body.model = canonical;
+        }
+        // 每种用途只有第一个当默认
+        if (!editingModel) body.default = $("make-default").checked && !first.has(body.category) ? "1" : "0";
+        first.add(body.category);
+        if (bodies.length > 1) $("save-model").textContent = `正在添加 ${i + 1} / ${bodies.length}`;
+        try {
+          saved.push(await send(modelPath + "save", body));
+          picked.delete(body.model);
+        } catch (e) {
+          if (bodies.length === 1) throw e;
+          failed.push(body.model + "：" + e.message);
+        }
       }
-      const saved = await send(modelPath + "save", body);
-      setFolded(body.supplier_id, false);
-      $("model-dialog").close();
-      await refresh(true);
+      if (saved.length) {
+        setFolded($("supplier").value, false);
+        await refresh(true);
+      }
       if (site) {
-        const m = data().models.find((m) => m.id === saved.id && m.revision === saved.revision);
-        if (m?.enabled && m.category === "video") checkModel(m);
+        for (const row of saved) {
+          const m = data().models.find((m) => m.id === row.id && m.revision === row.revision);
+          if (m?.enabled && m.category === "video") checkModel(m);
+        }
       }
-    }, "model");
+      if (failed.length) {
+        choiceChanged();
+        renderCatalog();
+        throw new Error((saved.length ? "已添加 " + saved.length + " 个。" : "") + "没加上的：" + failed.join("；"));
+      }
+      $("model-dialog").close();
+      if (!editingModel) $("notice").textContent = saved.length > 1 ? "已添加 " + saved.length + " 个模型。" : "模型已添加，可以去创作了。";
+    }, "model").finally(() => { if ($("model-dialog").open) protocolChanged(); });
   }
   $("supplier").onchange = () => {
     catalog = [];
+    picked.clear();
     categoryChanged();
     loadCatalog();
   };
@@ -537,10 +632,11 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
   $("scheme").onchange = () => protocolChanged();
   $("model-id").oninput = () => {
     report("model-error");
-    if ($("category").value === "auto") categoryChanged();
-    else protocolChanged();
+    choiceChanged();
+    if (!editingModel && !toolsTouched && !picked.size) setTools(currentChoice()?.tools);
     renderCatalog();
   };
+  for (const input of toolBoxes()) input.addEventListener("change", () => { toolsTouched = true; });
   $("catalog").onclick = loadCatalog;
   $("model-dialog").addEventListener("close", () => { catalogTicket++; });
   $("connection").onsubmit = (e) => { e.preventDefault(); submitModel(); };

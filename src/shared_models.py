@@ -90,7 +90,7 @@ class Shared:
         url = settings["suppliers"][row["credential"]]["base_url"]
         if row["protocol"] == "fastai-video" and url not in suppliers.FAST_URLS:
             raise Fail(400, "请确认 FastAI 视频网关地址。")
-        fields = ("id", "name", "enabled", "revision", "credential", "kind", "model", "auth", "price", "currency", "automatic")
+        fields = ("id", "name", "enabled", "revision", "credential", "kind", "model", "auth", "price", "currency", "size_prices", "automatic")
         video = {k: row[k] for k in fields if k in row}
         video.update(base_url=url, api_key=settings["credentials"][row["credential"]])
         if old and channels.same_connection(old, video):
@@ -131,6 +131,7 @@ class Shared:
     def supplier(self, body, delete, jobs):
         with self.directory() as settings:
             ident, changes = suppliers.update(settings, body, delete, admin=True)
+            changes.pop("video_choice_required", None)
             self._persist({**settings, **changes}, jobs)
             return {"id": ident}
 
@@ -159,7 +160,7 @@ class Shared:
                     row.update(enabled=not row["enabled"], revision=uuid.uuid4().hex)
                 if action == "default" and not row["enabled"]:
                     raise Fail(400, "请先启用模型。")
-            changes = providers.change(settings, row, action)
+            changes = providers.change(settings, row, action, body.get("default") != "0")
             if not row["enabled"]:
                 if changes["default"] == row["id"]:
                     changes["default"] = None
@@ -193,42 +194,3 @@ class Shared:
             else:
                 result["defaults"].pop(category, None)
         return result if personal or result["models"] else None
-
-    def admin(self):
-        result = providers.view(self.settings, True)
-        for row in result["models"]:
-            row["enabled"] = self.settings["bindings"][row["id"]]["enabled"]
-        return result
-
-    def prepare(self, body, discovery=False):
-        if body.get("category") not in ("text", "image"):
-            raise Fail(400, "请选择文字或图片，视频请在视频接口中配置。")
-        row = providers.prepare(self.settings, body, discovery)
-        if not body.get("id"):
-            row["id"] = "shared-" + uuid.uuid4().hex
-        else:
-            row["enabled"] = self.settings["bindings"][row["id"]]["enabled"]
-        return row
-
-    def change(self, body, action):
-        if self.pending.exists():
-            raise Fail(503, "共享配置写入未完成，请检查数据卷并重启服务。")
-        if action == "save":
-            row = self.prepare(body)
-        else:
-            ident = body.get("id")
-            row = providers.resolve(self.settings, ident) if isinstance(ident, str) else None
-            if not row or body.get("revision") != row["revision"]:
-                raise Fail(409, "配置已变更，请刷新页面。")
-            if action == "toggle":
-                row.update(enabled=not row["enabled"], revision=uuid.uuid4().hex)
-                action = "save"
-            elif action not in ("delete", "default") or (action == "default" and not row["enabled"]):
-                raise Fail(400, "不支持此操作。")
-        settings = providers.change(self.settings, row, action)
-        if not row["enabled"] and settings["defaults"].get(row["category"]) == row["id"]:
-            settings["defaults"].pop(row["category"])
-        settings["suppliers"] = self.settings.get("suppliers", {})
-        write_json(self.path, self._encrypted(settings))
-        self.settings = settings
-        return self.admin()

@@ -24,6 +24,7 @@ import gateway as g
 import httpkit
 import media
 import studio as studio_module
+import legacy
 
 WRITE = {"X-CSRF-Token": "login"}
 
@@ -89,6 +90,7 @@ class World:
         self.settings = g.Settings(config=self.path, data=tmp / "data", **settings)
         self.backend = backend or FakeBackend()
         self.app = g.create_app(self.settings, self.backend.run if stock else None)
+        legacy.mount(self.app)
         self.studio = self.app.state.studio
         if stock and not self.studio.channels.rows:
             self.studio.channels.add({"name": "测试接口", "base_url": STOCK, "kind": "simple",

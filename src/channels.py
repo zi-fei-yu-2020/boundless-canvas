@@ -44,6 +44,8 @@ import json
 import math
 import os
 import re
+import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -53,21 +55,22 @@ import uuid
 from io import BytesIO
 from pathlib import Path
 
+import job_api
+import job_site
 import media
+from abilities import BOOK, MODES, best_size, lines, normalize as ability_of
 from basics import Fail, write_json
-from usage import price
 import video_protocols as video
 
-AUTHS = {"bearer": "Authorization: Bearer", "x-api-key": "X-API-Key"}
-KINDS = ("gateway", "simple", *video.NATIVE)
 DONE = {"succeeded", "success", "completed", "done", "ok"}
-FAILED = {"failed", "error", "cancelled", "canceled", "expired"}
+FAILED = {"failed", "failure", "error", "cancelled", "canceled", "expired"}
 MOVED = (301, 302, 303, 307, 308)
 FAST_SITE = "https://www.fastaitoken.com"       # 查余额、验密钥
 FAST_VIDEO = "https://video.fastaitoken.com"    # 上传和出片只在这个域名
 TIMEOUT = 3600          # 有的模型要做二十到六十分钟
 PATIENCE = 600          # 连续问不到结果，忍多久才算失败。对方可能还在做，也还在扣费
 ASK_EVERY = 5           # 每条任务轮询间隔，服务商可能另有限流
+QUEUE = (10, 15, 20, 30, 30, *(60,) * 28)       # 对方说忙、还没受理时，隔多久再试，合计约半小时
 
 
 class ApiFail(RuntimeError):
@@ -80,6 +83,14 @@ class ApiFail(RuntimeError):
 
 class Rejected(ApiFail):
     """已明确拒单或终态失败，可由用户确认后再次提交。"""
+
+
+class Busy(Rejected):
+    """对方现在忙，没有受理。可以放心等一会儿再提交。"""
+
+
+class WrongPath(Rejected):
+    """对方没有这个提交路径，肯定没有受理。"""
 
 
 class Unreachable(ApiFail):
@@ -105,6 +116,11 @@ def _opener():
     return urllib.request.build_opener(_NoRedirect()).open
 
 
+def patience(method, timeout):
+    """多久没有动静就算断了。查询和下载可以放心重来，卡住的连接早点换一条；下单的不催。"""
+    return timeout if method != "GET" else 45 if timeout >= 180 else min(timeout, 20)
+
+
 def origin(url):
     parts = urllib.parse.urlsplit(url)
     return parts.scheme, (parts.hostname or "").lower(), parts.port or {"https": 443, "http": 80}.get(parts.scheme)
@@ -121,20 +137,28 @@ class Http:
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("https", "http") or not parts.netloc:
             raise ApiFail("接口地址不对。")
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        try:
-            with self.opener(req, timeout=timeout) as response:
-                return response.status, response.headers, response.read()
-        except urllib.error.HTTPError as e:
+        for again in range(3):
+            if again:
+                self.sleep(again)
+            req = urllib.request.Request(url, data=data, headers=headers, method=method)
             try:
-                raw = e.read()
-            except OSError:
-                raw = b""
-            return e.code, e.headers or {}, raw
-        except urllib.error.URLError as e:
-            raise Unreachable("连不上这个接口，请检查地址。", isinstance(e.reason, TimeoutError)) from None
-        except (OSError, http.client.HTTPException):
-            raise Unreachable("和接口的连接中途断了。", True) from None
+                with self.opener(req, timeout=patience(method, timeout)) as response:
+                    return response.status, response.headers, response.read()
+            except urllib.error.HTTPError as e:
+                try:
+                    raw = e.read()
+                except OSError:
+                    raw = b""
+                return e.code, e.headers or {}, raw
+            except urllib.error.URLError as e:
+                # 证书、域名或握手没过，说明什么都没发出去
+                early = isinstance(e.reason, (ssl.SSLCertVerificationError, socket.gaierror, ConnectionRefusedError)) or "handshake" in str(e.reason)
+                trouble = Unreachable("连不上这个接口，请检查地址。", isinstance(e.reason, TimeoutError) and not early)
+            except (OSError, http.client.HTTPException):
+                early, trouble = False, Unreachable("和接口的连接中途断了。", True)
+            if not early and method != "GET":
+                break
+        raise trouble
 
     def request(self, method, url, headers, body=None, timeout=60, form=None):
         """返回 (状态码, 解开的 JSON 或原始内容)。form 是 (文件名, 类型, 内容)，按表单上传。"""
@@ -185,7 +209,9 @@ def masked(key):
 
 
 def clean_url(url):
-    url = (url or "").strip()
+    url = (url or "").strip().strip("\"'<>").strip()
+    if url and "://" not in url:
+        url = "https://" + url
     if not url or len(url) > 300:
         raise Fail(400, "请填写接口地址，不要超过 300 字。")
     parts = urllib.parse.urlsplit(url)
@@ -195,7 +221,10 @@ def clean_url(url):
         parts.port
     except ValueError:
         raise Fail(400, "地址里的端口不对。") from None
-    path = re.sub(r"(?:/v1)+(?:/videos(?:/generations)?|/media/generations)?$", "", parts.path.rstrip("/"))
+    # 粘贴的是文档或某个具体接口的地址，也认得出是哪个站
+    path = re.sub(r"/(?:llms\.txt|openapi\.json|docs)$", "", parts.path.rstrip("/"))
+    path = re.sub(r"(?<=/v1)/(?:models|capabilities|jobs|chat/completions|responses|messages|images/generations|images/edits|video/generations)$", "", path)
+    path = re.sub(r"(?:/v1)+(?:/videos(?:/generations)?|/media/generations)?$", "", path)
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
@@ -207,18 +236,13 @@ def is_fast(url):
 def root(row):
     """真正发请求的地址。FastAIToken 主站不收图片，出片统一走它的视频域名。"""
     url = clean_url(row["base_url"])
-    return FAST_VIDEO if kind_of(row) == "gateway" and not row.get("protocol") and is_fast(url) else url
+    if kind_of(row) != "gateway":
+        return url
+    return FAST_VIDEO if not row.get("protocol") and is_fast(url) else url.removesuffix("/api")
 
 
 def kind_of(row):
     return row.get("kind") or ("gateway" if is_fast(row["base_url"]) else "simple")
-
-
-def clean_kind(kind, url):
-    kind = str(kind or "") or kind_of({"base_url": url})
-    if kind not in KINDS:
-        raise Fail(400, "没有这种接口类型。")
-    return kind
 
 
 def clean_name(name):
@@ -229,7 +253,7 @@ def clean_name(name):
 
 
 def clean_key(key, required):
-    key = str(key or "").strip()
+    key = re.sub(r"(?i)^bearer\s+", "", str(key or "").strip().strip("\"'")).strip()
     if not key:
         if required:
             raise Fail(400, "请填写密钥，至少 8 位。")
@@ -237,20 +261,6 @@ def clean_key(key, required):
     if len(key) < 8 or len(key) > 500 or key.startswith("••"):
         raise Fail(400, "密钥至少 8 位。留空表示不修改。")
     return key
-
-
-def clean_model(model):
-    model = str(model or "").strip()
-    if len(model) > 80:
-        raise Fail(400, "模型名太长了。")
-    return model
-
-
-def clean_auth(auth):
-    auth = str(auth or "bearer")
-    if auth not in AUTHS:
-        raise Fail(400, "密钥方式只能是 Bearer 或 X-API-Key。")
-    return auth
 
 
 def headers_for(row):
@@ -398,9 +408,10 @@ class Channels:
         out["tiers"] = offers(row)
         out["prices"] = prices_for(row.get("model"))
         out.update(currency=row.get("currency","CNY"), price=row.get("price",""), revision=row.get("revision",""))
-        for key in ("resolutions", "ratios", "min_s", "max_s", "balance"):
-            if row.get(key) not in (None, []):
-                out[key] = row[key]
+        if row.get("balance") is not None:
+            out["balance"] = row["balance"]
+        out.update(video.limits(row))
+        out["size_prices"] = row.get("size_prices") or {}
         if hide:
             out["api_key"] = masked(row.get("api_key") or "")
             out["checked"] = row.get("checked")
@@ -440,80 +451,11 @@ class Channels:
         row = self.get(channel_id)
         return row["name"] if row else "接口"
 
-    def add(self, body):
-        url = clean_url(body.get("base_url"))
-        row = {"id": os.urandom(8).hex(), "name": clean_name(body.get("name")), "base_url": url,
-               "kind": clean_kind(body.get("kind"), url), "api_key": clean_key(body.get("api_key"), True),
-               "model": clean_model(body.get("model")), "auth": clean_auth(body.get("auth")),
-               "enabled": bool(body.get("enabled", True)), "typical_s": 180}
-        row["currency"], row["price"] = price(body.get("currency","CNY"), body.get("price",""))
-        row["revision"] = os.urandom(12).hex()
-        self._complete(row)
-        with self._lock:
-            if len(self.rows) >= self.LIMIT:
-                raise Fail(400, f"最多添加 {self.LIMIT} 个接口。")
-            self.rows.append(row)
-            self._save()
-        return self._copy(row, True)
-
     @staticmethod
     def _complete(row):
         video.configure(row)
         if kind_of(row) != "simple" and not row["model"]:
             raise Fail(400, "请选一个模型。")
-
-    def update(self, channel_id, body):
-        with self._lock:
-            for i, old in enumerate(self.rows):
-                if old["id"] != channel_id:
-                    continue
-                row = dict(old)         # 全部检查过再换上，不留改到一半的
-                if "currency" in body or "price" in body:
-                    row["currency"], row["price"] = price(body.get("currency", old.get("currency","CNY")),
-                                                         body.get("price", old.get("price","")))
-                if "name" in body:
-                    row["name"] = clean_name(body.get("name"))
-                if "base_url" in body:
-                    row["base_url"] = clean_url(body.get("base_url"))
-                if "kind" in body:
-                    row["kind"] = clean_kind(body.get("kind"), row["base_url"])
-                if "model" in body:
-                    row["model"] = clean_model(body.get("model"))
-                if "auth" in body:
-                    row["auth"] = clean_auth(body.get("auth"))
-                if "enabled" in body:
-                    row["enabled"] = bool(body.get("enabled"))
-                key = clean_key(body.get("api_key"), False) if "api_key" in body else ""
-                if key:
-                    row["api_key"] = key
-                elif origin(root(row)) != origin(root(old)):
-                    raise Fail(400, "换了网站，要把密钥重新填一遍。")
-                if set(body) - {"enabled", "name"}:
-                    self._complete(row)
-                if not same_connection(row, old):
-                    row["typical_s"] = 180
-                    for field in ("learned", "last_success", "balance"):
-                        row.pop(field, None)
-                    row.pop("checked", None)    # 改过了，以前测的不算数
-                    for key in ("resolutions", "ratios", "min_s", "max_s", "max_refs"):
-                        row.pop(key, None)
-                    video.configure(row)
-                if (row["base_url"], row["api_key"]) != (old["base_url"], old["api_key"]):
-                    row.pop("credential", None)
-                if row != old:
-                    row["revision"] = os.urandom(12).hex()
-                self.rows[i] = row
-                self._save()
-                return self._copy(row, True)
-        raise Fail(404, "没有这个接口。")
-
-    def delete(self, channel_id):
-        with self._lock:
-            kept = [r for r in self.rows if r["id"] != channel_id]
-            if len(kept) == len(self.rows):
-                raise Fail(404, "没有这个接口。")
-            self.rows = kept
-            self._save()
 
     def note_check(self, tested, result):
         """记下最近一次测试。测的时候又改过接口，这次结果就不要了。"""
@@ -522,9 +464,8 @@ class Channels:
                 if row["id"] == tested["id"] and same_connection(row, tested):
                     row["checked"] = {k: result[k] for k in ("ok", "detail", "status", "catalog") if k in result}
                     row["checked"]["at"] = time.time()
-                    for key in ("resolutions", "ratios", "min_s", "max_s", "balance"):
-                        if result.get(key) not in (None, []):
-                            row[key] = result[key]
+                    if result.get("balance") is not None:
+                        row["balance"] = result["balance"]
                     self._save()
                     return
 
@@ -550,7 +491,7 @@ _known, _known_lock = {}, threading.Lock()
 
 def models(url, http, fresh=False):
     """视频网关有哪些模型、各能做什么，记十分钟。问不到就返回空表。"""
-    url = root({"base_url": url})
+    url = root({"base_url": url, "kind": "gateway"})
     cache = getattr(http, "model_cache", _known)
     with _known_lock:
         at, rows = cache.get(url, (0, []))
@@ -564,22 +505,12 @@ def models(url, http, fresh=False):
     if code != 200 or not isinstance(got, list):
         return [] if fresh else rows
     found = [m for m in got if isinstance(m, dict) and m.get("id")]
+    BOOK.learn(url, {str(m["id"]): ability_of(m) for m in found})
     with _known_lock:
         if len(cache) >= 128 and url not in cache:
             cache.pop(next(iter(cache)))
         cache[url] = time.monotonic(), found
     return found
-
-
-def choices(url, http):
-    """给后台下拉用：只列能从一张图开始做的。"""
-    out = []
-    for m in models(url, http, True):
-        modes = m.get("modes") or []
-        if "first_last_frame" in modes or "image_to_video" in modes:
-            out.append({"id": m["id"], "label": m.get("display_name") or m["id"], "min_s": m.get("min_duration"),
-                        "max_s": m.get("max_duration"), "resolutions": m.get("resolutions") or [], "refs": "omni" in modes})
-    return out
 
 
 def _balance(data):
@@ -597,6 +528,8 @@ def catalog_check(found):
 def probe(row, http):
     """不花钱地看地址、密钥和模型对不对。"""
     try:
+        if kind_of(row) == job_site.KIND:
+            return _probe_jobs(row, http)
         if kind_of(row) in video.NATIVE:
             url = video.base(root(row), kind_of(row)) + "/models"
             code, data = http.request("GET", url, headers_for(row), timeout=15)
@@ -617,6 +550,20 @@ def probe(row, http):
         return _probe_gateway(row, http) if kind_of(row) == "gateway" else _probe_simple(row, http)
     except ApiFail as e:
         return {"ok": False, "detail": e.user_message}
+
+
+def _probe_jobs(row, http):
+    code, data = job_api.capabilities(row, http)
+    bad = _refused(code, data)
+    if bad:
+        return bad
+    ability = job_site.ability(data) if code == 200 else None
+    if not ability:
+        return {"ok": False, "status": code, "detail": "没有读到这个站的能力说明，请检查地址。"}
+    BOOK.learn(row["base_url"], {row["model"]: ability})
+    rest = job_site.left(data)
+    return {"ok": True, "status": code, "catalog": "matched",
+            "detail": "连接成功" + (f"，今天还能做 {rest} 份。" if rest is not None else "。")}
 
 
 def _refused(code, data):
@@ -647,13 +594,6 @@ def _probe_gateway(row, http):
     out = catalog_check(bool(match)) if known else {
         "ok": None, "status": code, "catalog": "unavailable", "detail": "连接成功，未获取到模型目录。"}
     out["balance"] = left
-    if match:
-        out["resolutions"] = match.get("resolutions") or []
-        out["ratios"] = match.get("ratios") or []
-        if match.get("min_duration"):
-            out["min_s"] = match["min_duration"]
-        if match.get("max_duration"):
-            out["max_s"] = match["max_duration"]
     return out
 
 
@@ -727,17 +667,13 @@ def _ratio(text):
     return int(w) / int(h)
 
 
-def _lines(text):
-    return {"2k": 1440, "4k": 2160}.get(text.lower()) or int(text.lower().rstrip("p"))
-
-
-def _upload(row, name, content, http):
+def _upload(row, name, content, http, mime="image/jpeg"):
     """传一张图。传图不计费，对方存储偶尔抽风时多试几次，免得整条任务白白失败。"""
     for again in range(5):
         if again:
             http.sleep(2 * again)
         try:
-            code, data = http.request("POST", root(row) + "/api/v1/uploads", headers_for(row), timeout=120, form=(name, "image/jpeg", content))
+            code, data = http.request("POST", root(row) + "/api/v1/uploads", headers_for(row), timeout=120, form=(name, mime, content))
         except Unreachable:
             if again == 4:
                 raise
@@ -745,7 +681,7 @@ def _upload(row, name, content, http):
         if code < 500:
             break
     else:
-        raise ApiFail(f"服务商暂时收不了图片，这条还没提交，不会扣费。请过一会儿重试。（{_detail(data) or code}）")
+        raise ApiFail(f"服务商暂时收不了素材，这条还没提交，不会扣费。请过一会儿重试。（{_detail(data) or code}）")
     _ok(code, data)
     url = str(data.get("url") or "")
     if not url:
@@ -753,29 +689,32 @@ def _upload(row, name, content, http):
     return urllib.parse.urljoin(root(row) + "/", url)
 
 
-def gateway_plan(model, spec):
-    """不花钱的部分：看这个模型做不做得了，定下模式、比例和分辨率。model 为空表示没读到，按常见的来。"""
-    refs, modes = len(spec["refs"]), model.get("modes") or ["first_last_frame", "image_to_video", "omni"]
-    if refs:
-        if "omni" not in modes:
-            raise ApiFail("这个接口的模型不能放参考图，去掉参考图再试。")
-        mode = "omni"
-    else:
-        mode = next((m for m in ("first_last_frame", "image_to_video") if m in modes), None)
-        if not mode:
-            raise ApiFail("这个接口的模型不能从一张图开始做，请管理员换一个模型。")
-    most = model.get("max_images")
-    if isinstance(most, int) and refs + 1 > most:
-        raise ApiFail(f"这个接口的模型最多放 {max(most - 1, 0)} 张参考图。")
-    low, high = model.get("min_duration") or 1, model.get("max_duration") or 3600
-    if not low <= spec["seconds"] <= high:      # 不拦的话对方会改成边界值，按改过的扣费
-        raise ApiFail(f"这个接口的模型只能做 {low:g} 秒的。" if low == high else f"这个接口的模型只能做 {low:g} 到 {high:g} 秒的。")
+def gateway_plan(row, spec):
+    """不花钱的部分：定下模式、比例和分辨率。能力读不到时按常见的来。"""
+    found = video.known(row) or {}
+    raw = found.get("raw") or ["text_to_video", "first_last_frame", "image_to_video", "omni"]
+    use = spec.get("mode") or ("reference" if spec["refs"] else "first")
+    wanted = {"text": ("text_to_video",), "first": ("first_last_frame", "image_to_video", "omni"),
+              "pair": ("first_last_frame",), "reference": ("omni", "image_to_video")}[use]
+    mode = next((m for m in wanted if m in raw), None)
+    if not mode:
+        # 有些目录只写 t2v、i2v 等别名。按目录给出的名称提交。
+        mode = next((m for m in raw if m in MODES[use]), None)
+        if not mode and use == "first":
+            mode = next((m for m in raw if m in MODES["pair"]), None)
+    if not mode:
+        raise ApiFail("这个接口的模型不支持当前的素材组合，请调整素材或换一个模型。")
+    times = found.get("times")
+    if times and spec["seconds"] not in times:      # 不拦的话对方会改成边界值，按改过的扣费
+        raise ApiFail(f"这个接口的模型只能做 {times[0]} 到 {times[-1]} 秒的。" if len(times) > 1 else f"这个接口的模型只能做 {times[0]} 秒的。")
+    options = video.limits(row)
     shape = spec["width"] / spec["height"]
-    ratio = _nearest(model.get("ratios") or ["16:9", "9:16", "1:1"], shape, _ratio) or "16:9"
+    ratios = options["ratios"] or ["16:9", "9:16", "1:1"]
+    ratio = spec.get("ratio") if spec.get("ratio") in ratios else _nearest(ratios, shape, _ratio) or "16:9"
     size = str(spec.get("resolution") or "")
-    choices = model.get("resolutions") or ["768p"]
+    choices = options["resolutions"] or ["768p"]
     if size not in choices:
-        size = _nearest(choices, min(spec["width"], spec["height"]), _lines) or "768p"
+        size = best_size(choices, found.get("size")) if spec.get("tier") != "fast" else _nearest(choices, 480, lines)
     return {"mode": mode, "duration": spec["seconds"], "ratio": ratio, "resolution": size}
 
 
@@ -802,29 +741,22 @@ def seconds_ok(row, seconds):
     """简易接口只做 5 秒和 10 秒。其他接口按模型能做的范围，还没测过就先放到 1 到 30 秒。"""
     if not isinstance(seconds, int):
         return False
-    if kind_of(row) == "simple":
-        return seconds in (5, 10)
-    lo, hi = span(row)
-    return lo <= seconds <= hi
+    return seconds in video.limits({**row, "kind": kind_of(row)})["lengths"]
 
 
 def span(row):
-    lo = row.get("min_s") or 1
-    hi = row.get("max_s") or 30
-    return int(lo), int(hi)
+    options = video.limits(row)
+    return options["min_s"], options["max_s"]
 
 
-def look(row, width, height, resolution=""):
+def look(row, width, height, resolution="", mode="", ratio=""):
     """接口实际会出的比例和分辨率。简易接口返回空。"""
     if row and kind_of(row) in video.NATIVE:
-        if kind_of(row) in ("videos-json", "media-task"):
-            return resolution or row["resolutions"][0]
-        return resolution or "720p"
+        return resolution or video.limits(row)["size"]
     if not row or kind_of(row) != "gateway":
         return ""
-    model = {"ratios": row.get("ratios"), "resolutions": row.get("resolutions"), "modes": ["first_last_frame"]}
-    plan = gateway_plan(model if row.get("resolutions") or row.get("ratios") else {},
-                        {"width": width, "height": height, "seconds": 5, "refs": [], "resolution": resolution})
+    plan = gateway_plan(row, {"width": width, "height": height, "seconds": (video.limits(row)["lengths"] or [5])[0],
+                              "refs": [], "mode": mode, "ratio": ratio, "resolution": resolution})
     return f"{plan['ratio']} · {plan['resolution']}"
 
 
@@ -834,34 +766,111 @@ def offers(row):
         return ["standard"]
     if kind_of(row) == "simple":
         return ["standard", "fast"]
-    sizes = row.get("resolutions") or []
-    return ["standard", "fast"] if sizes and _nearest(sizes, 480, _lines) != _nearest(sizes, 768, _lines) else ["standard"]
+    sizes = video.limits(row)["resolutions"]
+    return ["standard", "fast"] if sizes and _nearest(sizes, 480, lines) != _nearest(sizes, 768, lines) else ["standard"]
 
 
 def _gateway_order(row, spec, http):
     from PIL import Image
 
-    if row.get("protocol"):
-        model = row.get("capabilities", {})
-    else:
-        model = next((m for m in models(row["base_url"], http) if m["id"] == row["model"]), {})
-    plan = gateway_plan(model, spec)
-    with Image.open(spec["image"]) as img:      # 成片比例跟着首帧，先裁成和预览一样的
-        buf = BytesIO()
-        media.fit_image(img, (spec["width"], spec["height"])).save(buf, "JPEG", quality=95, subsampling=0)
-    images = [_upload(row, "first.jpg", buf.getvalue(), http)]
+    if not video.known(row):
+        models(row["base_url"], http)       # 目录里写着能做什么，读到就记进能力表
+    plan, images = gateway_plan(row, spec), []
+    if spec.get("image"):
+        with Image.open(spec["image"]) as img:      # 成片比例跟着首帧，先裁成和预览一样的
+            buf = BytesIO()
+            media.fit_image(img, (spec["width"], spec["height"])).save(buf, "JPEG", quality=95, subsampling=0)
+        images.append(_upload(row, "first.jpg", buf.getvalue(), http))
     images += [_upload(row, f"ref{i}.jpg", Path(p).read_bytes(), http) for i, p in enumerate(spec["refs"], 1)]
+    more = {}
+    for field, kind in (("videos", "video"), ("audio", "audio")):
+        paths = spec.get(kind + "_paths") or []
+        if paths:
+            more[field] = [_upload(row, f"{kind}{i}{p.suffix}", p.read_bytes(), http, MEDIA_TYPES[p.suffix]) for i, p in enumerate(paths, 1)]
     prompt, refs = spec["prompt"], len(spec["refs"])
-    if refs:
+    if refs and plan["mode"] not in MODES["pair"] and video.capabilities(row).get("anchored"):
         prompt = re.sub(r"参考图\s*([1-9])(?!\d)", lambda m: f"图片{int(m[1]) + 1}" if int(m[1]) <= refs else m[0], prompt)
         names = "、".join(f"图片{i + 2}" for i in range(refs))
         prompt = f"视频从图片1这个画面开始，构图和场景不变。{names}是参考图，用来确定人物、服装和物品的样子。{prompt}"
-    return "/v1/videos/generations", {"model": row["model"], "prompt": prompt, "images": images, **plan}
+    body = {"model": row["model"], "prompt": prompt, **more, **plan}
+    if images:
+        body["images"] = images
+    return "/v1/videos/generations", body
 
 
-def _order(row, spec, http):
-    """提交，返回对方的答复。只提交一次：断线时说不准对方收到没有，自动重试可能扣两次。"""
+MEDIA_TYPES = {".mp4": "video/mp4", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
+NO_MONEY = re.compile(r"额度|余额|欠费|用完|quota|balance|billing|insufficient|payment|credit", re.I)
+
+
+def refuse(code, data):
+    """对方没有受理时，说清原因。都不会扣费。"""
+    detail = _detail(data)
+    low = detail.lower()
+    if code == 429 and not NO_MONEY.search(detail):
+        raise Busy("服务商的视频并发额度已满，请等现有任务完成后再试。" if "too many video generations in progress" in low else
+                   detail or "服务商限流，请稍后重试。")
+    if code == 402 or "insufficient balance" in low or "payment required" in low:
+        raise Rejected("视频上游账户余额不足，请联系服务商确认分组可用余额。" if not detail or "insufficient balance" in low or
+                       "payment required" in low else detail)
+    if "not served by this plugin" in low:
+        raise WrongPath("上游未给该视频协议配置所选模型，请核对视频协议和服务商路由。")
+    if code in (400, 409, 413, 415, 422, 429):
+        raise Rejected(detail or "服务商拒绝提交，请核对参数、权限和余额。")
+    if code in (401, 403):
+        raise Rejected("接口拒绝了这把密钥，请检查密钥和权限" + (f"：{detail}" if detail else "。"))
+    if code == 404:
+        raise Rejected(detail or "服务商没有找到这个接口或素材。")
+    _ok(code, data)
+
+
+def _paths(row, spec):
+    """自动适配时，依次可以试哪些协议。手动指定的、官方站的不换。"""
+    kind = spec.get("route") or video.kind_in_use(row) or kind_of(row)
+    if spec.get("route") or not row.get("automatic") or kind not in video.FALLBACK or video.fixed(row):
+        return [kind]
+    need = "first" if spec.get("mode") in (None, "", "first") else spec["mode"]
+    return [kind, *(k for k in video.FALLBACK if k != kind and need in video.WIRE[k]
+                    and not (k == "media-task" and video.needs_public_frame({**row, "kind": k})))]
+
+
+def _order(row, spec, http, wait):
+    """提交，返回 (实际用的配置, 对方的答复)。
+
+    只有对方明确没受理时才再试：没有这个路径就换下一种协议，忙就排队等。断线时说不准收到没有，绝不自动重发。
+    """
+    wrong = None
+    for kind in _paths(row, spec):
+        use = row if kind == kind_of(row) else {**row, "kind": kind}
+        for pause in (*QUEUE, 0):
+            try:
+                data = _submit(use, spec, http, wait)
+            except WrongPath as e:
+                wrong = wrong or e
+                break
+            except Busy:
+                if not pause:
+                    raise
+                if spec.get("on_unsent"):
+                    spec["on_unsent"]()
+                spec["on_phase"]("waiting")
+                wait(pause)
+                continue
+            if row.get("automatic") and kind in video.FALLBACK:
+                BOOK.learn_path(row, kind)
+            if spec.get("on_route"):
+                spec["on_route"](kind)
+            return use, data
+        if spec.get("on_unsent"):
+            spec["on_unsent"]()
+    raise wrong
+
+
+def _submit(row, spec, http, wait):
     kind = kind_of(row)
+    if kind == job_site.KIND:
+        data = video.normalize(kind, job_api.order(row, spec, http, wait))
+        _fail(data)
+        return data
     if kind in video.NATIVE:
         if video.needs_public_frame(row) and spec.get("image") and not spec.get("frame_url"):
             raise Rejected("这个模型需要公网 HTTPS 首帧地址，请配置 CANVAS_PUBLIC_URL 或使用 MiniMax-H3。")
@@ -875,11 +884,17 @@ def _order(row, spec, http):
         spec["on_send"]()       # 从这里开始对方可能受理并扣费
     headers = {**headers_for(row), "Idempotency-Key": f"h3-{spec['id']}"} if spec.get("id") else headers_for(row)
     try:
-        code, data = http.request("POST", url, headers, body, timeout=180)
+        payload = {"form": body} if isinstance(body, list) else {"body": body}
+        code, data = http.request("POST", url, headers, timeout=180, **payload)
     except Unreachable as e:
         if e.sent:
             raise ApiFail("提交时连接断了，对方可能已经开始做。请管理员先到对方后台看一眼，再决定要不要重试。") from None
         raise
+    if code in (404, 405, 501) and not (kind == "media-task" and isinstance(data, dict) and "model" in _detail(data).lower()):
+        detail = _detail(data).lower()
+        if "model" not in detail and "模型" not in detail or "url" in detail or "route" in detail:
+            raise WrongPath("视频提交路径或模型未匹配，请核对服务商的接口协议与模型 ID。")
+        raise Rejected("服务商没有找到这个模型，请从最新列表里重新选择。（" + _detail(data) + "）")
     if kind == "media-task" and code in (400, 422):
         error = data.get("error") if isinstance(data, dict) else None
         error = error if isinstance(error, dict) else {}
@@ -894,18 +909,9 @@ def _order(row, spec, http):
             detail += f"请求编号 {trace}"
         raise Rejected(f"服务商拒绝了 {row['model']} 的请求（HTTP {code}）。{detail}")
     if code == 404:
-        if kind == "media-task":
-            raise Rejected("服务商未找到媒体模型，请从最新目录重新选择并检查账号权限。")
-        raise Rejected("视频提交路径或模型未匹配，请核对服务商的接口协议与模型 ID。")
-    if code in (400, 401, 402, 403, 422, 429):
-        detail = _detail(data).lower()
-        if (code == 402 and not detail) or "insufficient balance" in detail or "payment required" in detail:
-            raise Rejected("视频上游账户余额不足，请联系服务商确认分组可用余额。")
-        if code == 429 and "too many video generations in progress" in detail:
-            raise Rejected("服务商的视频并发额度已满，请等现有任务完成后再试，或核对账户余额。")
-        if "not served by this plugin" in detail:
-            raise Rejected("上游未给该视频协议配置所选模型，请核对视频协议和服务商路由。")
-        raise Rejected("服务商限流，请稍后重试。" if code == 429 else (_detail(data) or "服务商拒绝提交，请核对参数、权限和余额。"))
+        raise Rejected("服务商未找到媒体模型，请从最新目录重新选择并检查账号权限。")
+    if 400 <= code < 500:
+        refuse(code, data)
     _ok(code, data)
     data = video.normalize(kind, data)
     _fail(data)
@@ -940,6 +946,7 @@ def _run(row, spec, out, on_step, on_phase, http):
         Path(out).write_bytes(_video(row, payload, http))
 
     def rest(seconds):
+        """等一会儿，期间能取消、能随服务重启暂停。"""
         for _ in range(max(1, round(seconds * 2))):
             if spec["stop"]():
                 raise ApiFail("这条已经取消。")
@@ -949,7 +956,7 @@ def _run(row, spec, out, on_step, on_phase, http):
 
     if not task:
         on_phase("preparing")
-        data = _order(row, spec, http)
+        row, data = _order(row, {**spec, "on_phase": on_phase}, http, rest)
         if _ready(data):
             return take(data)
         task = str(data.get("task_id") or data.get("id") or "").strip()
@@ -957,6 +964,8 @@ def _run(row, spec, out, on_step, on_phase, http):
             raise ApiFail("接口没有返回任务号。")
         if spec.get("on_task"):
             spec["on_task"](task)
+    elif spec.get("route"):
+        row = {**row, "kind": spec["route"]}
     on_phase("remote")
     deadline, lost_at, missing = start + spec["timeout"], None, 0
     kind = kind_of(row)
@@ -981,12 +990,14 @@ def _run(row, spec, out, on_step, on_phase, http):
         data = video.normalize(kind, data)
         _fail(data)
         if kind in video.NATIVE and _status(data) in DONE and not _ready(data):
-            if kind == "videos-json":
+            if kind in ("videos-json", "openai-video"):
                 # 部分中转仅在独立的内容接口返回视频。使用本次查询地址，保留网关路径和原任务号。
                 return take({"video_url": url + "/content"})
             raise ApiFail("服务商已完成任务，但未提供可下载的视频地址，请核对原任务。")
         if _ready(data):
             return take(data)
+        if spec.get("on_eta") and type(data.get("eta")) is int:
+            spec["on_eta"](data["eta"])
         done = _progress(data.get("progress"), percent)
         if done > seen:         # 对方内部换线路重做时进度会往回掉，页面上不跟着掉
             seen = done

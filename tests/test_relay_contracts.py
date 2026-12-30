@@ -116,7 +116,8 @@ def test_video_rejection_no_reorder(tmp_path, code, detail, hint):
     with pytest.raises(channels.Rejected) as exc:
         channels.run(row, spec, tmp_path/"a.mp4", lambda *args: None, lambda phase: None, gate.http())
     assert hint in exc.value.user_message and KEY not in exc.value.user_message
-    assert len(gate.orders) == 1 and gate.orders[0][0]["ratio"] == "9:16"
+    # 只有明确“忙、没受理”的才会替用户排队再交，其余一次就停
+    assert (len(gate.orders) > 1) == (code == 429) and gate.orders[0][0]["ratio"] == "9:16"
 
 
 def test_expand_feather_only_in_added_area():

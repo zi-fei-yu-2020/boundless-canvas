@@ -102,7 +102,7 @@ def test_three_shots_retry_and_tail(world, tmp_path):
                 if "进站" in prompt and not self.failed:
                     self.failed = True
                     barrier.wait()
-                    return Reply(429, {})
+                    return Reply(400, {"error": "内容不合规"})
                 if "离开" in prompt:
                     barrier.wait()
             return super().__call__(req, timeout)
@@ -183,16 +183,17 @@ def test_expiry_changes_cancel_and_unknown(world):
     w = world(stock=False)
     gate, c = ready(w)
     path = "/api/boards/" + new_board(c)
-    ids = ["shot01", "shot02"]
-    ok(c.post(path, json=project([], shots=[shot(i, action=i) for i in ids])))
+    ids, last = ["shot01", "shot02"], ["shot03"]
+    ok(c.post(path, json=project([], shots=[shot(i, action=i) for i in ids + last])))
     video = save(c, "video")
     p = preview(c, path, "video", video, ids, tails=ids[1:])
     act(c, path, "confirm", p)
     act(c, path, "cancel", p)
-    wait(c, path, p, ["skip", "cancelled"])
+    wait(c, path, p, ["done", "cancelled"])      # 没有首帧时直接文生视频
+    act(c, path, "collect", p)
     image = save(c, "image")
     for change in ("expires", "rev", "permission"):
-        p = preview(c, path, "image", image, ids)
+        p = preview(c, path, "image", image, last)
         if change == "expires":
             w.app.state.batches.plans[p["id"]]["expires"] = 0
         elif change == "rev":
@@ -201,23 +202,23 @@ def test_expiry_changes_cancel_and_unknown(world):
             ok(w.client("管理员").post(SETTINGS, json={"allow_personal": False}))
         assert c.post(path+"/batches/confirm", json={"id": p["id"]}).status_code in (403, 409)
     ok(w.client("管理员").post(SETTINGS, json={"allow_personal": True}))
-    p = preview(c, path, "image", image, ids[:1])
+    p = preview(c, path, "image", image, last)
     act(c, path, "confirm", p)
     wait(c, path, p, ["done"])
     act(c, path, "collect", p)
     adopt(c, path, "image")
     gate.order = TimeoutError()
-    v = preview(c, path, "video", video, ids[:1])
+    v = preview(c, path, "video", video, last)
     act(c, path, "confirm", v)
     wait(c, path, v, ["unknown"])
-    assert len(gate.orders) == 1
+    assert len(gate.orders) == 2
     w.studio.stop()
     restored = world(stock=False, users=w.users)
     g = Provider()
     restored.studio.personal_http = g.http()
     a = restored.client("小明")
     assert act(a, path, "confirm", v)["items"][0]["status"] == "unknown"
-    assert preview(a, path, "video", video, ids[:1])["count"] == 0 and not g.orders
+    assert preview(a, path, "video", video, last)["count"] == 0 and not g.orders
 
 
 def test_remote_batch_restart_tracks_original_job(world):

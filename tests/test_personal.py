@@ -6,6 +6,7 @@ import pytest
 from test_gateway import finished, post, submit, until, world  # noqa: F401
 from test_channels import Gate, Reply, MODELS, SITE, KEY
 import channels
+import legacy
 import personal
 
 MODEL = "minimax-h3"
@@ -220,7 +221,7 @@ def test_personal_switch_during_verification_or_submission(world, monkeypatch):
         return call
 
     with monkeypatch.context() as patch:
-        patch.setattr(personal, "verify", turn_off(personal.verify))
+        patch.setattr(legacy, "verify", turn_off(legacy.verify))
         assert user.post(PATH, json=CONFIG).status_code == 403
         assert "小明" not in w.studio.personal.rows
     admin.post(SETTINGS, json={"allow_personal": True})

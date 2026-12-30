@@ -88,6 +88,7 @@ class Context:
     def live_state(self, request, user, everyone=False, **options):
         out = self.studio.state(user, everyone, **options)
         out["me"] = self.identity(request, user)
+        out["drawings"] = self.studio.drawings.listing(user)
         out["limits"] = {"count_personal": user.count_personal, "prompt": PROMPT_MAX,
                          "image_mb": media.IMAGE_MAX_BYTES >> 20, "seconds": SECONDS,
                          "lengths": LENGTHS, "refs": media.REFS_MAX}

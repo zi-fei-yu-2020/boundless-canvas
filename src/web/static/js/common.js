@@ -7,7 +7,8 @@ const MAX_SIDE = 2688;      // 和网关存底图的尺寸一致，再大也用�
 let state = null;           // 最近一次 /api/state
 let stateAt = 0;            // 收到它的时刻，用来在两次轮询之间走秒
 let tier = "standard";
-let secs = 5;               // 视频多长
+let secs = 5;               // 视频多长，总在当前模型能做的范围里
+let wantedSecs = 5;         // 用户想要的时长。换模型时先顺着能做的来，条件允许了自动恢复
 let engine = null;          // 只使用已授权的视频接口
 let enginePicked = false;   // 自己选过出片方式，就不再替他选
 
@@ -143,6 +144,7 @@ function send(path, body, onProgress) {    // body 是表单，或会转成 JSON
     x.open("POST", path);
     x.setRequestHeader("X-CSRF-Token", state.me.csrf);
     const generating = path.endsWith("/script") || path.endsWith("/shot-video") || path.endsWith("/render") || path === "/api/create/content" || path === "/api/create/assist" || (path.startsWith("/api/pictures/") && path.endsWith("/edit"));
+    const patience = generating && !body?.background ? 390000 : 95000;
     let mark = "";
     if (generating || path === "/api/jobs") {
       mark = fingerprint(path, body);
@@ -150,9 +152,17 @@ function send(path, body, onProgress) {    // body 是表单，或会转成 JSON
       holdKey(mark, id);
       x.setRequestHeader("Idempotency-Key", id);
     }
-    x.timeout = generating ? 390000 : 95000;
     x.responseType = "json";
-    if (onProgress) x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    // 上传按“有没有在动”判断，传得慢不算超时；传完以后再限时等答复
+    let idle = 0, late = false;
+    const watch = (ms) => { clearTimeout(idle); idle = setTimeout(() => { late = true; x.abort(); }, ms); };
+    watch(60000);
+    x.upload.onprogress = (e) => {
+      watch(60000);
+      if (onProgress && e.lengthComputable) onProgress(e.loaded / e.total);
+    };
+    x.upload.onload = () => watch(patience);
+    x.onloadend = () => clearTimeout(idle);
     x.onload = () => {
       // 本站给出了明确答复，下次算新的一单。代理超时和本站崩溃时说不准收到没有，编号先留着
       if (mark && (x.status < 500 || (x.status !== 500 && x.response?.error))) holdKey(mark, "");
@@ -161,14 +171,39 @@ function send(path, body, onProgress) {    // body 是表单，或会转成 JSON
       reject(Object.assign(new Error((x.response && x.response.error) || "服务没有正常回应，请稍后重试。"), { status: x.status }));
     };
     x.onerror = () => reject(new Error(mark ? "连接断了，不确定服务器收到没有。网络恢复后直接再点一次，不会重复下单。" : "连不上服务，请检查网络后重试。"));
-    x.ontimeout = () => reject(new Error(generating ? "响应超时，请先核对服务商记录，避免重复扣费。" :
-      mark ? "提交超时。直接再点一次不会重复下单；图片很大时请换小一点的。" : "上传太慢，超时了，请换小一点的图。"));
+    x.onabort = () => late && reject(new Error(patience > 95000 ? "响应超时，请先核对服务商记录，避免重复扣费。" :
+      mark ? "网络太慢，提交没有完成。直接再点一次，不会重复下单。" : "网络太慢，没有传完，请再试一次。"));
     if (body && !(body instanceof FormData)) {
       x.setRequestHeader("Content-Type", "application/json");
       body = JSON.stringify(body);
     }
     x.send(body || null);
   });
+}
+
+// ---------- 后台生图 ----------
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const drawingSeen = (id) => send(`/api/drawings/${id}/seen`, {}).catch(() => {});
+const watchedDrawings = new Set();      // 弹窗里正等着的那张，作品区不重复显示
+// 提交一张图并等它做完。页面关了也会继续做，结果在图片作品里
+async function drawAndWait(path, args, stopped = () => false) {
+  const { drawing } = await send(path, { ...args, background: true });
+  watchedDrawings.add(drawing.id);
+  for (;;) {
+    await pause(2000);
+    if (stopped()) { watchedDrawings.delete(drawing.id); return null; }
+    let row;
+    try {
+      const reply = await fetch("/api/drawings", { signal: AbortSignal.timeout(15000) });
+      if (!reply.ok) continue;
+      row = (await reply.json()).drawings.find((d) => d.id === drawing.id);
+    } catch { continue; }       // 断一下网不算失败，后台还在做
+    if (row?.status === "running") continue;
+    if (row) drawingSeen(row.id);
+    if (row?.status === "done") return row.asset;
+    throw new Error(row?.error || "没有查到这张图的结果，请先看看图片作品。");
+  }
 }
 
 // ---------- 草稿 ----------
@@ -211,36 +246,25 @@ async function signOut() {
 // ---------- 图片 ----------
 
 function shapeFor(ratio, id = tier) {
-  // 和 h3core.pick_canvas 相同：选裁得最少的画布
+  // 和服务端 media.pick_canvas 相同：选裁得最少的画布
   const t = state && state.tiers.find((x) => x.id === id);
   if (!t) return null;
   const off = (s) => Math.abs(Math.log(s.width / s.height) - Math.log(ratio));
   return t.shapes.reduce((a, b) => (off(b) < off(a) ? b : a));
 }
 
-function videoProtocol(kind) {
-  return ({
-    "media-task": { example: "例如 MiniMax-H3", note: "使用 /v1/media/generations 提交，按任务号读取成片。" },
-    "videos-json": { example: "例如 grok-imagine-video 或 minimax-h3-time", note: "服务商要求 POST /v1/videos 时选此项。支持首帧和任务内容下载，模型未列出时可手填 ID。" },
-    grok: { example: "例如 grok-imagine-video", note: "用于 /v1/videos/generations 的 xAI 协议。中转若要求 /v1/videos，请改选「视频任务」。" },
-    seedance: { example: "模型 ID 或 ep- 接入点 ID", note: "方舟或 ModelArk 接口。可填写模型 ID 或接入点 ID。" }
-  })[kind];
-}
 function videoFeatures(m) {
   const c = m?.inputs;
-  if (!c || c.provisional) return "图生视频";
-  return [c.text && "文生视频", c.pair ? "首尾帧" : "图生视频",
-    c.videos && c.audios ? "全能参考" : c.images > 1 && "多图参考"].filter(Boolean).join(" / ");
+  if (!c) return "视频";
+  return [c.text && "文生", c.first !== false && "图生", c.pair && "首尾帧",
+    c.videos || c.audios ? "多素材参考" : c.reference && c.images > 2 && "多图参考"].filter(Boolean).join(" / ") || "视频";
 }
 const lengths = (id = engine) => {
   const c = channelList().find((x) => x.id === id);
-  if (c && c.kind !== "simple" && c.min_s && c.max_s) {
-    const lo = Math.ceil(c.min_s), hi = Math.floor(c.max_s);
-    if (hi >= lo) return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-  }
-  return state?.limits.lengths || [5];
+  return c?.lengths?.length ? c.lengths : state?.limits.lengths || [5];
 };
-const canDo = (s) => (lengths().includes(s) ? s : lengths()[0]);
+// 做不了这个时长时，取够长的里最短的，没有就取最长的
+const fitTime = (list, want) => list.includes(want) ? want : list.find((v) => v >= want) ?? list.at(-1);
 
 function lengthNote(count = 1) {  // 长的占几份额度，只有限额的人才用知道
   const each = Math.ceil(secs / (state.limits.seconds || 5));
@@ -250,16 +274,30 @@ function lengthNote(count = 1) {  // 长的占几份额度，只有限额的人�
 const channelList = () => (state && state.channels) || [];
 const usingApi = () => !!engine;
 // 交给接口的任务：对方只报个进度
-const API_STEPS = [["preparing", "提交图片和要求"], ["remote", "服务商生成中"], ["fetching", "取回成片"]];
+const API_STEPS = [["preparing", "提交素材和要求"], ["remote", "服务商生成中"], ["fetching", "取回成片"]];
 function ratioValue(text) {
   const [a, b] = String(text).split(":").map(Number);
   return a > 0 && b > 0 ? a / b : 1;
 }
 function linesOf(text) {
-  const t = String(text).toLowerCase();
-  return t === "2k" ? 1440 : t === "4k" ? 2160 : parseInt(t, 10) || 0;
+  const t = String(text).toLowerCase(), k = t.match(/\b([248])k\b/), pair = t.match(/(\d{3,4})\s*[x×*]\s*(\d{3,4})/);
+  if (pair) return Math.min(+pair[1], +pair[2]);
+  return k ? { 2: 1440, 4: 2160, 8: 4320 }[k[1]] : +(t.match(/\d{3,4}/)?.[0] || 0);
 }
-let pictureSize = "";
+// 和服务端 abilities.best_size 相同：对方推荐的，否则最接近 720p 的
+function bestSize(list, preferred = "") {
+  if (list.includes(preferred)) return preferred;
+  const known = list.filter(linesOf), off = (s) => Math.abs(linesOf(s) - 720);
+  return known.length ? known.reduce((a, b) => off(b) < off(a) || (off(b) === off(a) && linesOf(b) > linesOf(a)) ? b : a) : list[0] || "";
+}
+let pictureSize = "";       // 实际会用的清晰度
+let wantedSize = "";        // 用户自己选过的，空着表示随模型
+function wantParams(seconds, size) {
+  wantedSecs = seconds || wantedSecs;
+  wantedSize = size || "";
+  secs = fitTime(lengths(), wantedSecs);
+  pictureSize = pickedSize(engine, wantedSize);
+}
 
 function sizeList(id = engine) {
   const c = channelList().find((x) => x.id === id);
@@ -268,8 +306,7 @@ function sizeList(id = engine) {
 function pickedSize(id = engine, preferred = pictureSize) {
   const list = sizeList(id);
   if (!list.length) return "";
-  if (list.includes(preferred)) return preferred;
-  return list.includes("768p") ? "768p" : list.includes("720p") ? "720p" : list[0];
+  return list.includes(preferred) ? preferred : bestSize(list, channelList().find((x) => x.id === id)?.size);
 }
 function appendSize(form) {
   const s = pickedSize();
@@ -277,8 +314,8 @@ function appendSize(form) {
 }
 function outputLook(ratio = 16 / 9) {
   const c = channelList().find((x) => x.id === engine);
-  if (videoProtocol(c?.kind)) return pickedSize();
-  if (!c || c.kind !== "gateway") return "";
+  if (!c || c.kind === "simple") return "";
+  if (c.kind !== "gateway") return pickedSize();
   const ratios = c.ratios?.length ? c.ratios : ["16:9", "9:16", "1:1"];
   // 网关收到的是先裁到画布尺寸的首帧，和服务端 gateway_plan 使用同一比例。
   const frame = shapeFor(ratio);
@@ -295,13 +332,28 @@ function modelFee(m) {
   const unit = { text: "次", image: "张", video: "秒" }[m.category];
   return m.price ? `预估 ${m.currency} ${m.price}/${unit}` : isShared(m) ? "" : "未填单价";
 }
+// 模型下拉：供应商做分组标题，选项里先写名字和用途，窄屏也看得全
+const groupName = (m) => ((m.category && m.category !== "video" ? m.shared : !personalEngine(m.id)) ? "站点共享" : "我的") +
+  (m.supplier_name ? " · " + m.supplier_name : "");
+function groupedOptions(rows, text, value) {
+  const groups = new Map();
+  for (const m of rows) {
+    const key = groupName(m);
+    if (!groups.has(key)) groups.set(key, el("optgroup", { label: key }));
+    groups.get(key).append(new Option(text(m), m.id, false, m.id === value));
+  }
+  return groups.size > 1 ? [...groups.values()] : [...groups.values()].flatMap((g) => [...g.children]);
+}
+const modelTitle = (m) => [(m.short || m.name || m.model || "").replace(/^共享 · /, ""),
+  m.category === "image" && m.max_refs === 0 && "仅文生图", m.price && modelFee(m)].filter(Boolean).join(" · ");
 // 名称里已经带了模型 ID 就不再重复一遍
 const fullName = (m) => [m.name, !(m.name || "").includes(m.model) && m.model].filter(Boolean).join(" · ");
 const modelLine = (m) => [fullName(m), modelFee(m)].filter(Boolean).join(" · ");
 
 function videoCost(c, size, seconds) {
   if (!personalEngine(c.id) && !state.me.admin) return "";
-  if (c.price) return `预估 ${c.currency} ${+(Number(c.price) * seconds).toFixed(6)}`;
+  const each = c.size_prices?.[size] || c.price;
+  if (each) return `预估 ${c.currency} ${+(Number(each) * seconds).toFixed(6)}`;
   const rate = c.prices?.[size];
   return rate != null ? `参考价约 $${(rate * seconds).toFixed(2)}` : "";
 }
@@ -311,8 +363,7 @@ function billNote(ratio) {
   const c = channelList().find((x) => x.id === engine);
   if (!c) return "";
   const mine = personalEngine(c.id);
-  // 出片方式不止一个时，上面的选项已经写了名字
-  return [channelList().length < 2 && c.name, outputLook(ratio), mine ? "从你的账户付费" : "费用由站点承担",
+  return [outputLook(ratio), mine ? "从你的账户付费" : "费用由站点承担",
     videoCost(c, pickedSize(), secs)].filter(Boolean).join(" · ");
 }
 
@@ -370,13 +421,14 @@ function appendEngine(form, id = engine) {
   if (revision) form.append("revision", revision);
 }
 
+// 原来的模型还在、配置也没换过，才能不问就照原样再做一条
+function sameModel(job) {
+  const target = channelList().find((c) => c.id === job.channel);
+  return !!target && !job.channel_changed && (!personalEngine(target.id) || (job.mine && job.revision === target.revision));
+}
 function retryOptions(form, job) {
-  const id = job.channel || "";
-  const target = channelList().find((c) => c.id === id);
-  if (!validEngine(id) || (personalEngine(id) && (!job.mine || job.revision !== target.revision))) {
-    throw new Error("原来的出片方式已变更，请重新选择后生成。");
-  }
-  appendEngine(form, id);
+  if (!sameModel(job)) throw new Error("原来的模型已经变更，请重新选择后生成。");
+  appendEngine(form, job.channel);
   form.append("seconds", job.seconds);
   if (job.resolution) form.append("resolution", job.resolution);
 }

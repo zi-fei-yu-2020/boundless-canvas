@@ -101,7 +101,7 @@ async function poll({ page = state?.gallery.page || 1, focus = opened || wanted,
 }
 
 function schedule() {     // 有任务在做才勤问，空闲时放慢
-  const working = state && state.jobs.some(active);
+  const working = state && (state.jobs.some(active) || state.drawings?.some(active));
   clearTimeout(timer);
   timer = setTimeout(poll, document.hidden ? (working ? 8000 : 30000) : working || misses ? 2500 : 10000);
 }
@@ -119,13 +119,14 @@ function keepDraft() {
   if (!draftReady) return;
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => Drafts.set("video", {
-    prompt: $("prompt").value, secs, tier, frameChoice, videoRatio, pictureSize, selected: enginePicked ? engine : null, refs: refs.map((r) => r.blob),
+    prompt: $("prompt").value, secs: wantedSecs, tier, frameChoice, videoRatio, size: wantedSize, selected: enginePicked ? engine : null, refs: refs.map((r) => r.blob),
     picked: picked && { ratio: picked.ratio, file: picked.file, from: picked.from, asset: picked.asset },
   }), 300);
 }
 
 async function restoreDraft() {
   const draft = await Drafts.get("video");
+  if (draft?.refs) draft.refs = draft.refs.filter((r) => r instanceof Blob);
   // 读草稿期间已经动手写了，就以现在的为准
   if (draft && !picked && !refs.length && !$("prompt").value) {
     if (draft.selected && !enginePicked) {
@@ -145,9 +146,8 @@ async function restoreDraft() {
     }
     frameChoice = draft.frameChoice ?? (draft.refs?.length ? "reference" : "");
     videoRatio = draft.videoRatio || "";
-    pictureSize = draft.pictureSize || "";
+    wantParams(draft.secs, draft.size);
     if (draft.prompt) $("prompt").value = draft.prompt;
-    if (draft.secs) secs = draft.secs;
     if (draft.tier) tier = draft.tier;
   }
   draftReady = true;
@@ -167,7 +167,7 @@ function clearVideoDraft() {
   setPicked(null);
   say("");
   clearTimeout(draftTimer);
-  Drafts.set("video", { secs, tier, videoRatio, pictureSize });
+  Drafts.set("video", { secs: wantedSecs, tier, videoRatio, size: wantedSize });
   $("slot").focus({ preventScroll: true });
 }
 
@@ -348,23 +348,24 @@ function drawEstimate() {
   const change = () => { draftVersion++; drawEstimate(); keepDraft(); };
   VideoInputs.toggle($("frame-choice"), n, use, choice => { frameChoice = choice; change(); });
   VideoInputs.ratioPicker($("video-ratio"), model, use, videoRatio, v => { videoRatio = v; change(); });
-  VideoInputs.options($("lengths"), $("sizes"), model, use, change);
-  const error = model ? VideoInputs.problem(model, n, use, videoRatio, secs, pictureSize) : "";
-  const visible = error && (use !== "text" || $("prompt").value.trim() || videoRatio);
+  const moved = VideoInputs.params($("lengths"), $("sizes"), model, use, change);
+  const error = model ? VideoInputs.problem(model, n, use) : "";
+  const visible = error && (use !== "text" || $("prompt").value.trim());
+  const canDraw = use === "text" && state.models?.models.some((m) => m.category === "image");
   const alert = $("video-warning");
-  const key = JSON.stringify([visible && error, n, use, videoRatio, secs, pictureSize, engine, $("engines").dataset.options]);
+  const key = JSON.stringify([visible && error, n, use, canDraw, engine, $("engines").dataset.options]);
   if (alert.dataset.key !== key) {
     alert.dataset.key = key;
     VideoInputs.suggest(alert, visible ? error : "", n, use, m => {
       engine = m.id; enginePicked = true; change();
-    }, secs, videoRatio, pictureSize);
+    }, { draw: canDraw && (() => Creative.open($("prompt"), { image: true })) });
   }
-  const notes = [];
-  if (!error && model?.inputs?.provisional && use !== "first" && (n.images || n.audios || n.videos || $("prompt").value.trim())) notes.push("该供应商尚未确认此用法，提交后可能产生费用。");
+  const notes = error ? [] : [moved];
+  if (!error && model?.inputs?.provisional && use !== "first" && (n.images || n.audios || n.videos || $("prompt").value.trim())) notes.push(VideoInputs.unsure);
   if (n.videos) notes.push("参考视频可能按输入时长额外计费。");
   if (n.images > 5) notes.push("多张参考图可能额外计费。");
-  $("ref-note").hidden = !notes.length;
   $("ref-note").textContent = notes.join("");
+  $("ref-note").hidden = !$("ref-note").textContent;
   drawModes(ratio, useTier);
   if (!busy && (!$("submit").disarm || error)) {
     $("submit").disabled = misses > 1 || !canSubmit() || !!error || !!reading;
@@ -420,10 +421,10 @@ function retryFields() {
   const model = retryTarget = channelList().find((c) => c.id === $("retry-model").value);
   const notes = [];
   const inputs = VideoInputs.original(job);
-  const use = job.mode || VideoInputs.mode(inputs, "", model);
+  const use = VideoInputs.mode(inputs, job.mode, model);
   const { sizes, times: durations } = model ? VideoInputs.choices(model, use) : { sizes: [], times: [] };
-  const duration = durations.includes(job.seconds) ? job.seconds : durations.find((v) => v >= job.seconds) || durations.at(-1);
-  const size = sizes.includes(job.resolution) ? job.resolution : sizes.includes("720p") ? "720p" : sizes[0] || "";
+  const duration = fitTime(durations, job.seconds);
+  const size = sizes.includes(job.resolution) ? job.resolution : bestSize(sizes, model?.size);
   $("retry-seconds").replaceChildren(...durations.map((s) => new Option(s + " 秒", String(s), false, s === duration)));
   $("retry-size").replaceChildren(...sizes.map((s) => new Option(s, s, false, s === size)));
   $("retry-size-label").hidden = !sizes.length;
@@ -445,7 +446,7 @@ function retryFields() {
     if (changed.length) notes.push("当前模型不支持原参数（" + changed.join("、") + "），已调整为可用选项。");
     if (job.refetch) notes.push("可先用「重新取片」免费查询原任务。");
     if (job.uncertain) notes.push("原任务可能已受理，请先核对服务商记录，避免重复扣费。");
-    const reason = VideoInputs.problem(model, inputs, use, job.ratio, duration, size);
+    const reason = VideoInputs.problem(model, inputs, use);
     if (reason) retryError(reason + "请换模型或用「改一改」调整。");
   }
   $("retry-note").textContent = notes.join("");
@@ -458,7 +459,7 @@ function openRetry(job) {
   const models = channelList();
   const preferred = enginePicked && validEngine(engine) ? engine :
     validEngine(job.channel) ? job.channel : defaultEngine() || models[0]?.id;
-  const choices = models.map((m) => new Option(VideoInputs.label(m), m.id, false, m.id === preferred));
+  const choices = VideoInputs.options(models, preferred);
   $("retry-model").replaceChildren(...(choices.length ? choices : [new Option("暂无可用模型", "")]));
   $("retry-frame").src = media(job, "frame");
   $("retry-prompt").textContent = job.prompt;
@@ -485,7 +486,8 @@ $("retry-form").onsubmit = async (event) => {
     return;
   }
   const job = retryJob;
-  const options = { channel: target.id, revision: target.revision, seconds: +$("retry-seconds").value,
+  const options = { channel: target.id, revision: target.revision,
+    mode: VideoInputs.mode(VideoInputs.original(job), job.mode, target), seconds: +$("retry-seconds").value,
     resolution: $("retry-size").value, tier: target.tiers.includes(job.tier) ? job.tier : target.tiers[0] };
   form.inert = true;
   go.textContent = "正在提交…";
@@ -501,8 +503,10 @@ $("retry-form").onsubmit = async (event) => {
 };
 
 async function again(job, options = null) {
+  // 原来的模型换过或停用了，就打开确认框另选，不让人对着报错发愣
+  if (!options && !sameModel(job)) return openRetry(job);
   const form = new FormData();
-  await VideoInputs.retry(form, job);
+  VideoInputs.retry(form, job);
   form.append("prompt", job.prompt);
   if (options) {
     for (const [field, value] of Object.entries(options)) if (value) form.append(field, value);
@@ -545,8 +549,9 @@ async function revise(job, text = job.prompt) {
   }
   const old = await VideoInputs.restore(job);
   if (before !== clearCount) return;
-  tier = job.tier;          // 照原来那条的画质来
-  secs = canDo(job.seconds);
+  tier = job.tier;          // 模型、清晰度和时长都照原来那条来
+  if (validEngine(job.channel)) { engine = job.channel; enginePicked = true; }
+  wantParams(job.seconds, job.resolution);
   say("");
   frameChoice = job.mode || (job.refs ? "reference" : "");
   videoRatio = job.ratio || "";
@@ -630,7 +635,7 @@ function drawLive() {
   running.forEach((job, i) => drawRun($("run").children[i], job));
 }
 
-const spec = (job) => `${job.mine ? "" : `${job.owner}，`}${job.channel_name ? `${job.channel_name}，` : ""}${job.out_label || job.tier_label}，${job.seconds} 秒${job.refs ? `，参考图 ${job.refs} 张` : ""}`;
+const spec = (job) => `${job.mine ? "" : `${job.owner}，`}${job.channel_name ? `${job.channel_name}，` : ""}${job.out_label || job.tier_label}，${job.seconds} 秒${job.mode === "pair" ? "，首尾帧" : job.refs ? `，参考图 ${job.refs} 张` : ""}`;
 
 function buildRun(job) {
   const src = media(job, "frame"), oops = el("p", { className: "oops", role: "alert" });
@@ -666,6 +671,14 @@ function drawRun(node, job) {
     label.textContent = "不做这条了";
     big.textContent = "正在取消";
     meta.textContent = "还没发给服务商，不会扣费";
+  } else if (job.phase === "waiting") {
+    label.textContent = "服务商正忙";
+    big.textContent = "排队中";
+    meta.textContent = `${waited(job)}有空位就自动提交，不用守着`;
+  } else if (job.phase === "drawing") {
+    label.textContent = "没有放图片";
+    big.textContent = "先画首帧";
+    meta.textContent = `${waited(job)}画好后自动接着做视频`;
   } else if (job.phase === "fetching") {
     label.textContent = "服务商已经做好";
     big.textContent = "正在下载";
@@ -674,7 +687,7 @@ function drawRun(node, job) {
     label.textContent = job.sent ? "服务商生成中" : "正在提交";
     if (job.step) big.replaceChildren(String(job.step), el("small", { textContent: "%" }));
     else big.textContent = job.sent ? "已开始" : "请稍候";
-    meta.textContent = job.sent ? `${waited(job)}${locked}` : "图片和要求马上发出";
+    meta.textContent = job.sent ? `${waited(job)}${locked}` : `${Date.now() / 1000 - job.created > 15 ? waited(job) + "正在上传素材，网络慢时会久一点" : "素材和要求马上发出"}`;
   } else {
     label.textContent = "预计还要";
     big.replaceChildren(...figures(wait, wait < 600));
@@ -689,7 +702,7 @@ function drawRun(node, job) {
     n.style.setProperty("--pace", percent ? "2.5s" : "0s");
     n.style.setProperty("--done", percent);
   }
-  const at = API_STEPS.findIndex(([k]) => k === (job.phase === "preparing" && job.sent ? "remote" : job.phase));
+  const at = Math.max(0, API_STEPS.findIndex(([k]) => k === (job.phase === "preparing" && job.sent ? "remote" : job.phase)));
   const list = node.querySelector(".phases");
   if (list.dataset.key !== String(at)) {
     list.dataset.key = String(at);
@@ -865,7 +878,11 @@ function buildView(job, wait) {
   const size = el("span", { textContent: "读取中" });
   if (playable) {
     const video = show.querySelector("video");
-    video.addEventListener("loadedmetadata", () => { if (video.videoWidth) size.textContent = `${video.videoWidth}×${video.videoHeight}`; });
+    video.addEventListener("loadedmetadata", () => {
+      if (!video.videoWidth) return;
+      size.textContent = `${video.videoWidth}×${video.videoHeight}`;
+      show.style.setProperty("--ratio", video.videoWidth / video.videoHeight);      // 按成片真实比例撑满，不露黑边
+    });
   }
   const facts = [["输出", job.out_label || job.tier_label], ["实际尺寸", playable && size],
     ["设定时长", clipTime(job.seconds)], ["实际时长", playable && actual],
@@ -981,6 +998,10 @@ function render(wait = false) {
   $("works").hidden = !state.gallery.all;
   $("guide").hidden = state.gallery.all > 3;
   $("hello").hidden = !empty;
+  const wordsOnly = VideoInputs.current()?.inputs?.text !== false;
+  $("guide-title").textContent = wordsOnly ? "从一句话开始创作" : "从一张图片开始创作";
+  $("guide-note").textContent = wordsOnly ? "写一句话就能出片，也可以添加自己的素材。做好的作品会留在这里。" :
+    "当前模型需要一张图片来开头，可以上传，也可以点下面的示例。做好的作品会留在这里。";
   const showExamples = !empty && (!$("live").hidden || all.some((j) => j.status === "done" && j.video));
   $("more").hidden = $("examples").hidden = !showExamples;
   if (wanted) follow();
@@ -1007,12 +1028,13 @@ $("composer").addEventListener("submit", async (event) => {
   const prompt = $("prompt").value.trim();
   const version = draftVersion;
   const use = inputMode();
-  const issue = VideoInputs.problem(VideoInputs.current(), inputCounts(), use, videoRatio, secs, pickedSize());
+  const issue = VideoInputs.problem(VideoInputs.current(), inputCounts(), use);
   if (issue || reading) return say(issue || "素材正在读取，请稍候。");
   if (!prompt) { say("请写下你想生成的画面。"); return $("prompt").focus(); }
   if (!tally($("prompt"), $("tally"))) return $("prompt").focus();
   // 同样的内容还在做，多半是手滑又点了一次
-  const mark = JSON.stringify([version, picked?.url, use, videoRatio, secs, pickedSize(), tier, engine]);
+  const ratio = VideoInputs.usableRatio(VideoInputs.current(), use, videoRatio);
+  const mark = JSON.stringify([version, picked?.url, use, ratio, secs, pickedSize(), tier, engine]);
   if (lastOrder?.mark === mark && state.jobs.some((j) => j.id === lastOrder.id && active(j)) &&
     !sure($("submit"), "同样的正在做，再做一条？")) return;
   const form = new FormData();
@@ -1024,7 +1046,7 @@ $("composer").addEventListener("submit", async (event) => {
   form.append("seconds", secs);
   appendEngine(form);
   appendSize(form);
-  VideoInputs.append(form, refs, use, videoRatio);
+  VideoInputs.append(form, refs, use, ratio);
   const go = $("submit");
   busy = go.disabled = true;
   go.textContent = "正在提交";

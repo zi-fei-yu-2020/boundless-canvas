@@ -36,9 +36,9 @@ def register(app, ctx):
     async def submit(request: Request, user=Depends(ctx.writer)):
         await run_in_threadpool(studio.check_limits, user)    # 没额度就不必收图
         text, data, refs, videos, audios = await ctx.read_form(
-            request, {"prompt", "tier", "seconds", "from_job", "from_asset", "channel", "resolution", "revision", "mode", "ratio"},
+            request, {"prompt", "tier", "seconds", "from_job", "from_asset", "channel", "resolution", "revision", "mode", "ratio", "reuse"},
             media.VIDEO_IMAGES_MAX - 1, audiovisual=True)
-        source = None
+        source, reuse = None, ctx.find(text["reuse"], user) if text.get("reuse") else None
         if text.get("from_job"):
             previous = ctx.find(text["from_job"], user)
             if previous.has_image:
@@ -49,9 +49,18 @@ def register(app, ctx):
         job = await run_in_threadpool(studio.submit, user, text.get("prompt", ""), text.get("tier", "standard"),
                                       data, source, int(seconds) if re.fullmatch(r"[0-9]{1,3}", seconds) else 0, refs,
                                       text.get("channel", ""), text.get("resolution", ""), text.get("revision", ""),
-                                      mode=text.get("mode", ""), ratio=text.get("ratio", ""), videos=videos, audios=audios,
+                                      mode=text.get("mode", ""), ratio=text.get("ratio", ""), videos=videos, audios=audios, reuse=reuse,
                                       meter_key=usage.request_key(request), public_origin=ctx.public_origin(request))
         return JSONResponse({"id": job.id}, 202)
+
+    @app.get("/api/drawings")
+    def drawings(user=Depends(ctx.current)):
+        return {"drawings": studio.drawings.listing(user)}
+
+    @app.post("/api/drawings/{ident}/seen")
+    def drawing_seen(ident: str, user=Depends(ctx.writer)):
+        studio.drawings.seen(user, ident)
+        return {"ok": True}
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel(job_id: str, user=Depends(ctx.writer)):

@@ -131,7 +131,7 @@
     <section class="guide" id="guide" aria-labelledby="guide-title" hidden>
       <header class="hello" id="hello">
         <h1 id="guide-title">从一句话开始创作</h1>
-        <p>试试下面的画面，也可以添加自己的素材。做好的作品会留在这里。</p>
+        <p id="guide-note"></p>
       </header>
       <h2 class="more" id="more">换一张图试试</h2>
       <div class="examples" id="examples">
@@ -184,32 +184,35 @@
   </form>
   <section class="shelf" aria-label="图片作品">
     <section id="picture-live" aria-labelledby="picture-live-title" hidden>
-      <header class="head"><h2 id="picture-live-title">正在做</h2><p id="picture-live-mode"></p></header>
-      <article class="run">
-        <div class="lit idle">
-          <svg id="picture-sketch" viewBox="0 0 360 210" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-            <path fill="#24504b" d="M0 0h360v210H0z"/>
-            <circle cx="247" cy="75" r="34" fill="#f7dc86"/>
-            <path fill="#789d8e" d="m0 104 65-49 96 72 52-31 42 9 55-41 50 26v120H0z"/>
-            <path fill="#45786d" d="m0 119 99-53 60 38 64 21 80-27 57-6v118H0z"/>
-            <path fill="#143d39" d="M0 108q120 10 222 56l138-43v89H0z"/>
-            <path fill="#0e2c29" d="M0 201Q185 177 360 109v101H0z"/>
-            <path fill="none" stroke="#d6ede8" stroke-width="1.5" d="M22 42V22h20m276 0h20v20M22 168v20h20m276 0h20v-20"/>
-          </svg>
-          <div id="picture-inputs"></div>
-          <div class="beam"></div>
-        </div>
-        <div class="tell">
-          <p class="label">已用时间</p>
-          <p class="big" id="picture-elapsed" role="timer"></p>
-          <p class="meta" id="picture-live-spec"></p>
-          <p class="words" id="picture-live-prompt"></p>
-        </div>
-        <div class="track">
-          <div class="ruler" role="progressbar" aria-label="图片生成进度"></div>
-          <ol class="phases"><li>提交要求</li><li>生成图片</li><li>更新作品</li></ol>
-        </div>
-      </article>
+      <header class="head"><h2 id="picture-live-title">正在做</h2><p id="picture-live-count"></p></header>
+      <div id="picture-running"></div>
+      <template id="picture-card">
+        <article class="run">
+          <div class="lit idle">
+            <svg class="sketch" viewBox="0 0 360 210" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+              <path fill="#24504b" d="M0 0h360v210H0z"/>
+              <circle cx="247" cy="75" r="34" fill="#f7dc86"/>
+              <path fill="#789d8e" d="m0 104 65-49 96 72 52-31 42 9 55-41 50 26v120H0z"/>
+              <path fill="#45786d" d="m0 119 99-53 60 38 64 21 80-27 57-6v118H0z"/>
+              <path fill="#143d39" d="M0 108q120 10 222 56l138-43v89H0z"/>
+              <path fill="#0e2c29" d="M0 201Q185 177 360 109v101H0z"/>
+              <path fill="none" stroke="#d6ede8" stroke-width="1.5" d="M22 42V22h20m276 0h20v20M22 168v20h20m276 0h20v-20"/>
+            </svg>
+            <div class="inputs"></div>
+            <div class="beam"></div>
+          </div>
+          <div class="tell">
+            <p class="label">已用时间</p>
+            <p class="big" role="timer"></p>
+            <p class="meta"></p>
+            <p class="words"></p>
+          </div>
+          <div class="track">
+            <div class="ruler" role="progressbar" aria-label="图片生成进度"></div>
+          </div>
+        </article>
+      </template>
+      <div id="picture-failed" role="alert"></div>
     </section>
     <header class="picture-heading">
       <h2>图片作品 <small id="picture-total"></small></h2>

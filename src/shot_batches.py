@@ -32,8 +32,10 @@ def find_shot(b, sid):
     raise Fail(409, "分镜已移除，请重新制定计划。")
 
 
-def selected_job(b, shot):
-    return next((c["job"] for c in b["cards"] if c["id"] == shot["video"]), None)
+def selected_job(b, shot, jobs=None):
+    """采用版对应的任务。给了 jobs 时只认已经做好的，还在做的不能拿来取尾帧。"""
+    found = next((c["job"] for c in b["cards"] if c["id"] == shot["video"]), None)
+    return found if jobs is None or found in jobs and jobs[found].status == "done" else None
 
 
 class Batches:
@@ -133,10 +135,14 @@ class Batches:
             # 共享网关有内置参考价格。实际折扣、币种和中转费率不能由模型名称推出。
             rates = channels.prices_for(row.get("model")) if not personal else {}
             prices = [round(rate * s["seconds"], 2) for size, rate in rates.items()
-                      if not row.get("resolutions") or size in row["resolutions"]]
-            currency, estimate = usage.quote(row, s["seconds"] if op == "video" else 1)
+                      if not video.limits(row)["resolutions"] or size in video.limits(row)["resolutions"]]
+            size = b.get("settings", {}).get("videoSize") if op == "video" else ""
+            size = s["config"].get("videoSize") or size
+            options = video.limits(row) if op == "video" else {}
+            size = size if size in options.get("resolutions", []) else options.get("size", "")
+            currency, estimate = usage.quote(row, s["seconds"] if op == "video" else 1, size)
             return dict(id=ident, revision=row.get("revision", ""), name=row.get("name") or "我的接口",
-                        currency=currency, price=row.get("price", ""),
+                        currency=currency, price=row.get("price", ""), size=size, size_prices=row.get("size_prices") or {},
                         **(video.options(row) if op == "video" else {"max_refs": row.get("max_refs", media.REFS_MAX)}),
                         reference=[min(prices), max(prices)] if prices else None,
                         model=row.get("model", ""), protocol=row.get("protocol", ""), cost=estimate,
@@ -151,7 +157,7 @@ class Batches:
         if tail:
             check(index and op == "video" and not s["image"], "衔接需要上一镜，且当前镜头尚未采用首帧。")
             prev = b["shots"][index - 1]
-            base.update(depends=prev["id"], upstream=selected_job(b, prev))
+            base.update(depends=prev["id"], upstream=selected_job(b, prev, self.studio.jobs))
             # 预览期间仅用虚拟首帧，不提取文件。
             b = {**b, "cards": [*b["cards"], dict(id="@tail", type="image", asset="@tail")],
                  "shots": [{**t, "image": "@tail"} if t is s else t for t in b["shots"]]}
@@ -162,6 +168,8 @@ class Batches:
         if op == "text":
             plan["sources"] = []
             base["original"] = s["imagePrompt"]
+        elif op == "image":
+            base["ratio"] = plan["ratio"]
         if not plan["prompt"]:
             raise Fail(400, "请先填写动作或提示词。")
         limit = model.get("max_refs", media.REFS_MAX) if op == "video" else providers.image_limit(model)
@@ -169,6 +177,13 @@ class Batches:
         if op == "video":
             count = int(bool(plan["first"])) + len(plan["sources"])
             base["mode"] = video.plan_inputs(model["inputs"], count, seconds=s["seconds"])
+            sizes = model["inputs"].get("ref_sizes")
+            if sizes and base["mode"] in ("pair", "last", "reference") and model["size"] not in sizes:
+                model["size"] = video.best_size(sizes)
+                model["currency"], model["cost"] = usage.quote(model, s["seconds"], model["size"])
+            ratio = s["config"].get("ratio") or b.get("settings", {}).get("ratio")
+            if base["mode"] == "text" and ratio in (model["inputs"].get("text_ratios") or model["inputs"]["ratios"]):
+                base["ratio"] = ratio       # 没有首帧定画幅，沿用项目里的比例
         return dict(base, model=model, prompt=plan["prompt"], sources=plan["sources"], first=plan["first"],
                     status="waiting" if tail and not base["upstream"] else "pending")
 
@@ -277,7 +292,7 @@ class Batches:
                 payer = "personal" if providers.is_personal(m["id"]) else "shared"
                 op = batch["operation"]
                 holds.append(usage.entry(item["attempt"], op, m, item["seconds"] if op == "video" else 1,
-                                         payer, "batch-" + op, batch=key))
+                                         payer, "batch-" + op, batch=key, size=m.get("size", "")))
             with self.studio.cond:
                 current = self.studio.latest_user(user)
                 if batch["operation"] == "video":
@@ -348,7 +363,7 @@ class Batches:
                 for item in batch["items"]:
                     if item["status"] != "waiting":
                         continue
-                    job = selected_job(b, find_shot(b, item["depends"])[1])
+                    job = selected_job(b, find_shot(b, item["depends"])[1], self.studio.jobs)
                     if job:
                         self.verify(batch, {**item, "upstream": job}, user)
                         updates.append((item, job))
@@ -375,7 +390,7 @@ class Batches:
             return self._settle(batch, item, dict(status="unknown", reason="未能确定受理状态，请先检查服务商记录。"))
         model = item["model"]
         params = dict(id=model["id"], revision=model["revision"], prompt=item["prompt"],
-                      sources=item["sources"], category=op)
+                      sources=item["sources"], category=op, ratio=item.get("ratio", ""))
         plan = dict(board=bid, shot=item["shot"], attempt=item["attempt"], revision=b["rev"])
         threading.Thread(target=self._send, args=(batch, item, user, params, plan), daemon=True).start()
 
@@ -383,7 +398,7 @@ class Batches:
         op, sent = batch["operation"], False
         try:
             if op == "video":
-                params["mode"] = item.get("mode", "")
+                params.update(mode=item.get("mode", ""), ratio=item.get("ratio", ""), size=item["model"].get("size", ""))
                 first = item["first"]
                 if item.get("upstream"):
                     job = self.studio.jobs.get(item["upstream"])

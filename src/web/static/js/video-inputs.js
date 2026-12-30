@@ -3,15 +3,19 @@
 const VideoInputs = (() => {
   const current = () => channelList().find(c => c.id === engine);
   const title = { first: "首帧", last: "尾帧", pair: "首尾帧", reference: "参考素材", text: "文生视频" };
+  // 供应商做分组标题，选项里先写能做什么，窄屏也看得到
   function label(m) {
-    return fullName(m) + "  ·  " + videoFeatures(m);
+    const name = m.short || m.name || m.model;
+    const twin = channelList().some((c) => c.id !== m.id && (c.short || c.name) === name);
+    return videoFeatures(m) + " · " + name + (twin && m.supplier_name ? "（" + m.supplier_name + "）" : "");
   }
+  const options = (rows, value) => groupedOptions(rows, label, value);
   function modelSelect(select, refresh) {
     const rows = channelList();
-    const key = JSON.stringify(rows.map(c => [c.id, label(c)]));
+    const key = JSON.stringify(rows.map(c => [c.id, label(c), groupName(c)]));
     if (select.dataset.options !== key) {
       select.dataset.options = key;
-      select.replaceChildren(new Option("选择视频模型", ""), ...rows.map(m => new Option(label(m), m.id)));
+      select.replaceChildren(new Option("选择视频模型", ""), ...options(rows));
       select.options[0].disabled = true;
     }
     select.value = engine || "";
@@ -25,54 +29,51 @@ const VideoInputs = (() => {
   }
   const original = j => ({ images: Number(j.has_image !== false) + j.refs, videos: j.videos || 0, audios: j.audios || 0 });
   function mode(n, choice, model = current()) {
+    const c = model?.inputs || {}, many = c.reference ?? c.images > 1;
     if (n.videos || n.audios || n.images > 2) return "reference";
-    if (n.images === 2) return ["pair", "reference"].includes(choice) ? choice : model?.inputs?.pair ? "pair" : "reference";
-    if (n.images) return choice === "last" ? "last" : "first";
+    if (n.images === 2) return c.pair && (choice !== "reference" || !many) ? "pair" : "reference";
+    if (n.images) return choice === "last" && c.last ? "last" : c.first === false && many ? "reference" : "first";
     return "text";
   }
-  function problem(m, n, use, ratio = "", duration = 0, size = "") {
+  // 只有素材本身不合适才算问题。画幅、清晰度和时长会自动落到能用的值
+  function problem(m, n, use, duration = 0) {
     if (!m) return "请先选择视频模型。";
-    const caps = m.inputs || {};
-    if (n.videos > caps.videos) return caps.videos ? "最多添加 " + caps.videos + " 段视频。" : "当前模型不能使用视频参考。";
-    if (n.audios > caps.audios) return caps.audios ? "最多添加 " + caps.audios + " 段音频。" : "当前模型不能使用音频参考。";
-    if (caps.audio_needs_visual && n.audios && !n.images && !n.videos) return "该模型的音频需要搭配图片或视频。";
-    if (n.images > caps.images) return "当前模型最多使用 " + caps.images + " 张图片。";
-    if (use === "text" && !caps.text) return "当前模型需要一张图片。";
-    if (use === "last" && !caps.last) return "当前模型不支持单独使用尾帧。";
-    if (use === "pair" && !caps.pair) return "当前模型不支持首尾帧。";
-    if (ratio && !ratios(m, use).includes(ratio)) return "当前输入不支持 " + ratio + " 画幅。";
-    if (duration && !lengths(m.id).includes(duration)) return "当前模型不支持 " + duration + " 秒视频。";
-    if (size && !sizeList(m.id).includes(size)) return "当前模型不支持 " + size + "。";
-    if (["pair", "reference", "last"].includes(use)) {
-      if (duration > caps.ref_max_s) return "使用参考素材时最长 " + caps.ref_max_s + " 秒。";
-      if (size && caps.ref_sizes && !caps.ref_sizes.includes(size)) return "使用参考素材时请选择 " + caps.ref_sizes.join(" 或 ") + "。";
-    }
+    const caps = m.inputs || {}, many = caps.reference ?? caps.images > 1;
+    if (n.videos > caps.videos) return caps.videos ? "这个模型最多用 " + caps.videos + " 段视频。" : "这个模型不能参考视频。";
+    if (n.audios > caps.audios) return caps.audios ? "这个模型最多用 " + caps.audios + " 段音频。" : "这个模型不能参考音频。";
+    if (caps.need_video && !n.videos) return "这个模型需要一段参考视频。";
+    if (caps.audio_needs_visual && n.audios && !n.images && !n.videos) return "音频需要搭配图片或视频。";
+    if (n.images && !caps.images) return "这个模型只用文字，不能放图片。";
+    if (n.images > caps.images || (use === "reference" && n.images > 1 && !many)) return "这个模型最多用 " + Math.max(1, caps.images) + " 张图片。";
+    if (use === "text" && !caps.text) return "这个模型需要先有一张图片。";
+    const { times } = choices(m, use);
+    if (duration && !times.includes(duration)) return "这个模型做不了 " + duration + " 秒，可选 " +
+      (times.length > 6 ? times[0] + " 到 " + times.at(-1) : times.join("、")) + " 秒。";
     return "";
   }
   function ratios(m, use) {
     const caps = m?.inputs;
     return (use === "text" ? caps?.text_ratios : use !== "first" && caps?.ref_ratios) || caps?.ratios || [];
   }
-  function suggest(box, reason, n, use, refresh, duration = 0, ratio = "", size = "") {
-    const candidates = reason ? channelList().filter(m => !m.inputs?.provisional &&
-      !problem(m, n, use, ratio, duration)) : [];
+  const usableRatio = (m, use, wanted) => ratios(m, use).includes(wanted) ? wanted : "";
+  // 素材和模型对不上时，直接给能点的办法，不让用户自己猜
+  function suggest(box, reason, n, choice, change, { draw, seconds = 0, actions = [] } = {}) {
+    const fits = reason ? channelList().filter(m => !problem(m, n, mode(n, choice, m), seconds))
+      .sort((a, b) => !!a.inputs?.provisional - !!b.inputs?.provisional).slice(0, 4) : [];
     box.hidden = !reason;
     box.replaceChildren();
     if (!reason) return;
-    box.append(el("span", { textContent: reason + (candidates.length ? "" : "请调整素材、参数或更换模型。") }));
-    for (const m of candidates) {
-      const valid = choices(m, use).sizes;
-      const next = valid.includes(size) ? size : valid.includes("720p") ? "720p" : valid[0];
-      const note = size && next && size !== next ? " · 改用 " + next : "";
-      const btn = el("button", { type: "button", textContent: "切换到 " + fullName(m) + note + (personalEngine(m.id) ? " · 个人付费" : " · 站点付费") });
-      btn.onclick = () => refresh(m);
-      box.append(btn);
+    box.append(el("span", { textContent: reason + (fits.length || draw || actions.length ? "可以这样继续：" : "请调整素材，或到「我的配置」添加合适的模型。") }));
+    if (draw) box.append(el("button", { type: "button", textContent: "先画一张首帧图", onclick: draw }));
+    for (const [textContent, onclick] of actions) box.append(el("button", { type: "button", textContent, onclick }));
+    for (const m of fits) {
+      box.append(el("button", { type: "button", textContent: "改用 " + label(m) + (personalEngine(m.id) ? "，个人付费" : "，站点付费"), onclick: () => change(m) }));
     }
   }
   function toggle(box, n, use, change, model = current()) {
     const c = model?.inputs;
-    const modes = n.videos || n.audios ? [] : n.images === 2 && (c?.pair || use === "pair") ? ["pair", "reference"] :
-      n.images === 1 && (c?.last || use === "last") ? ["first", "last"] : [];
+    const modes = n.videos || n.audios ? [] : n.images === 2 && c?.pair && c.reference ? ["pair", "reference"] :
+      n.images === 1 && c?.last ? ["first", "last"] : [];
     box.hidden = !modes.length;
     const key = modes.join();
     if (box.dataset.key !== key) {
@@ -85,15 +86,14 @@ const VideoInputs = (() => {
     }
   }
   function ratioPicker(pick, model, use, value, change) {
-    const options = ratios(model, use);
-    const key = JSON.stringify([options, value]);
+    const list = ratios(model, use), shown = usableRatio(model, use, value);
+    const key = JSON.stringify(list);
     if (pick.dataset.key !== key) {
       pick.dataset.key = key;
-      pick.replaceChildren(new Option("自动画幅", ""), ...options.map(r => new Option(r, r)));
-      if (value && !options.includes(value)) pick.add(new Option(value + " 不可用", value));
-      pick.value = value;
+      pick.replaceChildren(new Option("自动画幅", ""), ...list.map(r => new Option(r, r)));
     }
-    pick.hidden = !options.length && !value;
+    pick.value = shown;
+    pick.hidden = !list.length;
     pick.onchange = () => change(pick.value);
   }
   function updateOptions(node, values, active, suffix = "") {
@@ -113,15 +113,35 @@ const VideoInputs = (() => {
     return { sizes, times };
   }
 
-  function options(length, size, model, use, change) {
+  // 把时长和清晰度落到这个模型、这种用法能做的值上
+  function fit(model, use) {
     const { sizes, times } = choices(model, use);
-    if (!times.includes(secs)) secs = times.includes(5) ? 5 : times[0];
-    pictureSize = sizes.includes(pickedSize()) ? pickedSize() : sizes[0] || "";
+    secs = fitTime(times, wantedSecs);
+    pictureSize = sizes.includes(wantedSize) ? wantedSize : bestSize(sizes, model?.size);
+    return { sizes, times };
+  }
+  // 返回一句说明：哪些参数因为当前模型或素材自动调整过
+  function params(length, size, model, use, change) {
+    const { sizes, times } = fit(model, use);
     updateOptions(length, times, secs, " 秒");
     updateOptions(size, sizes, pictureSize);
-    length.onchange = e => { secs = +e.target.value; change(); };
-    size.onchange = e => { pictureSize = e.target.value; change(); };
+    length.onchange = e => { wantedSecs = secs = +e.target.value; change(); };
+    size.onchange = e => { wantedSize = pictureSize = e.target.value; change(); };
+    const moved = [wantedSize && wantedSize !== pictureSize && pictureSize, secs !== wantedSecs && secs + " 秒"].filter(Boolean);
+    return model && moved.length ? "已按当前模型和素材调整为 " + moved.join("、") + "。" : "";
   }
+  function sizePicker(select, model, use, value) {
+    const { sizes } = choices(model, use);
+    updateOptions(select, sizes, sizes.includes(value) ? value : bestSize(sizes, model.size));
+  }
+  // 设置里的清晰度。换了模型没有原来那档时，生成会自动用最接近的
+  function sizeSetting(select, id, value, inherited = "") {
+    const list = id ? sizeList(id) : [], best = bestSize(list, channelList().find(c => c.id === id)?.size);
+    select.replaceChildren(new Option(inherited ? "继承 · " + inherited : "随模型" + (best ? " · " + best : ""), ""), ...list.map(v => new Option(v, v)));
+    if (value && !list.includes(value)) select.add(new Option(value + " · 当前模型没有，会自动换", value));
+    select.value = value || "";
+  }
+  const unsure = "服务商没有公布是否支持这种用法，不支持时会退回。";
   function kind(file) {
     if (file.type === "video/mp4") return "video";
     if (["audio/mp4", "audio/x-m4a", "audio/mpeg", "audio/wav", "audio/x-wav"].includes(file.type)) return "audio";
@@ -144,9 +164,8 @@ const VideoInputs = (() => {
     }
     return blobs;
   }
-  async function retry(form, j) {
-    if (j.has_image !== false) form.append("from_job", j.id);
-    append(form, (await restore(j)).map(blob => ({ blob, kind: kind(blob) })), j.mode, j.ratio);
-  }
-  return { current, title, label, modelSelect, choices, options, counts, original, mode, problem, suggest, toggle, ratioPicker, kind, append, restore, retry };
+  // 素材还在服务器上，再做一条时不用下载再传回去
+  const retry = (form, j) => form.append("reuse", j.id);
+  return { current, title, label, options, modelSelect, choices, fit, params, sizePicker, sizeSetting, unsure, counts, original, mode, problem, suggest, toggle, ratioPicker, usableRatio,
+    kind, append, restore, retry };
 })();

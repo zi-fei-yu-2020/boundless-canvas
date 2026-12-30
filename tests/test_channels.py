@@ -12,6 +12,7 @@ from PIL import Image
 
 from test_gateway import FakeBackend, finished, job, picture, post, submit, until, world  # noqa: F401  它先加好导入路径
 import channels
+from abilities import BOOK, normalize
 import gateway as g
 
 KEY = "sk-test-only-1234"
@@ -118,7 +119,7 @@ def test_references_go_as_omni(world):
     assert "穿上图片3的衣服" in body["prompt"] and "图片1" in body["prompt"]
 
 
-@pytest.mark.parametrize("model,form,says", [("short", {"seconds": "10"}, "只能做 5 秒"), ("words", {}, "不能从一张图开始")])
+@pytest.mark.parametrize("model,form,says", [("short", {"seconds": "10"}, "只能做 5 秒"), ("words", {}, "不支持当前的素材组合")])
 def test_impossible_orders_cost_nothing(world, model, form, says):
     gate = Gate()
     w, _, cid = setup(world, gate, model=model)
@@ -373,12 +374,15 @@ def test_last_check_is_remembered(world):
 def test_only_real_tiers_are_offered(world):
     w, admin, cid = setup(world, Gate())
     look = lambda: next(c for c in admin.get("/api/state").json()["channels"] if c["id"] == cid)["tiers"]
-    tested = w.studio.channels.get(cid)
     assert look() == ["standard"]        # 还不知道对方有什么
-    w.studio.channels.note_check(tested, {"ok": True, "resolutions": ["768p", "1080p"]})
+
+    def sizes(*names):
+        BOOK.learn(SITE, {"h3": normalize({"modes": MODELS[0]["modes"], "resolutions": list(names)})})
+
+    sizes("768p", "1080p")
     assert look() == ["standard"]
     c = w.client("小明")
     done = finished(c, submit(c, tier="fast", channel=cid))
     assert w.studio.jobs[done["id"]].tier == "standard" and done["width"] >= 768
-    w.studio.channels.note_check(tested, {"ok": True, "resolutions": ["480p", "720p"]})
+    sizes("480p", "720p")
     assert look() == ["standard", "fast"]

@@ -12,13 +12,16 @@ from datetime import datetime
 from PIL import Image
 
 import channels
+import job_site
 import media
 import personal
 import providers
 import suppliers
 import usage
 import video_protocols as video
+from abilities import BOOK
 from basics import BEIJING, Fail, file_words, save_backup, write_json
+from drawings import Drawings
 from friends import CAPS
 from settings import OLD_TIERS, TIERS
 from shared_models import Shared
@@ -85,7 +88,8 @@ class Job:
     has_image: bool = True
     videos: list = field(default_factory=list)
     audios: list = field(default_factory=list)
-    resolution: str = ""        # 用户选的分辨率，例如 768p。空着表示按画面自动选
+    resolution: str = ""        # 实际用的分辨率，例如 768p
+    route: str = ""             # 自动适配时实际走通的协议，重启后照着它接着问
 
     @property
     def share(self):
@@ -108,6 +112,7 @@ class Live:
     stop: bool = False          # 有人点了取消，正在停
     sealed: bool = False        # 成片已经收下，来不及取消了
     links: dict = field(default_factory=dict)
+    eta: tuple = None           # 服务商自己估的剩余秒数，和收到它的时刻
     resumed: bool = False       # 接着问或重新取片，耗时不代表平时
 
 
@@ -122,6 +127,8 @@ class Studio:
         self.jobs, self.lives = {}, {}
         self.seen = {}          # 每个人最近一次来是什么时候，只在内存里
         self.personal = personal.Settings(settings.data)
+        BOOK.open(settings.data / "abilities.json")
+        self.drawings = Drawings(settings.data)
         self.shared_models = Shared(settings.data, self.personal.cipher)
         self.channels = self.shared_models.videos
         self.usage = usage.Usage(settings.data)
@@ -258,9 +265,16 @@ class Studio:
             self._limits(user, share, channel, attempt)
 
     def submit(self, user, prompt, tier, data=None, source=None, seconds=SECONDS, refs=(), channel="", resolution="", revision="",
-               attempt=None, stamp=None, meter_key=None, public_origin="", *, mode="", ratio="", videos=(), audios=()):
+               attempt=None, stamp=None, meter_key=None, public_origin="", *, mode="", ratio="", videos=(), audios=(), reuse=None):
         """data 是刚上传的图片内容；source 是已经存好的底图路径，两者给一个。refs 是参考图内容。
         网页明确提交出片方式。旧客户端未选时按账户默认设置。"""
+        if reuse:       # 再做一条：直接用服务器上存着的原素材，不用下载再传回来
+            paths = self.input_paths(reuse)
+            if not all(p.is_file() for group in paths.values() for p in group):
+                raise Fail(410, "原来的素材已经不在了，请重新添加。")
+            source = self.image_path(reuse) if reuse.has_image else None
+            refs, videos, audios = ([p.read_bytes() for p in group] for group in (self.ref_paths(reuse), paths["video"], paths["audio"]))
+            mode, ratio = mode or reuse.mode, ratio or reuse.ratio
         channel = (channel or "").strip()
         prompt = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", prompt.replace("\r\n", "\n")).strip()
         if not prompt:
@@ -280,6 +294,8 @@ class Studio:
         if revision and revision != row.get("revision"):
             raise Fail(409, "接口已变更，请刷新再提交。")
         has_image = source is not None or data is not None
+        if reuse and ratio == reuse.ratio and ratio not in video.usable_ratios(row, mode):
+            ratio = ""      # 换了模型，原来的画幅做不了就交给模型自己定
         if refs and not has_image:
             raise Fail(400, "第一张图片缺失，请重新添加素材。")
         mode = video.input_mode(row, int(has_image) + len(refs), len(videos), len(audios), mode, ratio,
@@ -296,10 +312,13 @@ class Studio:
                 raise Fail(400, "不能做这个时长。")
             raise Fail(400, f"这个接口只能做 {lo:g} 到 {hi:g} 秒。" if lo != hi else f"这个接口只能做 {lo:g} 秒。")
         resolution = str(resolution or "").strip()
-        if resolution and resolution not in (row.get("resolutions") or []):
+        options = video.limits(row)
+        if resolution and resolution not in options["resolutions"]:
             raise Fail(400, "这个接口没有这个分辨率。")
         if tier not in channels.offers(row):
             tier = "standard"       # 接口没有这一档，照实记成标准
+        if not resolution and tier == "standard":
+            resolution = options["size"]        # 页面显示、报价和实际下单用同一个
         self.check_room(user, max(1, (seconds + SECONDS - 1) // SECONDS), channel, attempt)
         with self.decoding:
             if source:
@@ -325,10 +344,10 @@ class Studio:
             if ratio:
                 x, y = map(int, ratio.split(":"))
                 width, height = x * 64, y * 64
-            label = channels.look(row, width, height, resolution)
+            label = channels.look(row, width, height, resolution, mode, ratio)
             job = Job(attempt or secrets.token_hex(12), user.name, prompt, tier, width, height,
                       secrets.randbelow(2**48), time.time(), seconds=seconds, refs=len(extra),
-                      channel=channel, out_label=" · ".join(filter(None, (ratio, label))), resolution=resolution,
+                      channel=channel, out_label=label if label.startswith(ratio) else f"{ratio} · {label}", resolution=resolution,
                       mode=mode, ratio=ratio, has_image=has_image, videos=clips, audios=sounds,
                       personal_revision=row["revision"] if providers.is_personal(channel) else "",
                       channel_stamp="" if providers.is_personal(channel) else channel_stamp(row))
@@ -360,7 +379,7 @@ class Studio:
                     payer = "personal" if providers.is_personal(channel) else "shared"
                     job.quota_exempt = payer == "personal" and not current.count_personal
                     self.usage.begin(current, usage.entry(job.id, "video", {**row, "id": channel}, seconds, payer, "video",
-                                                          key=meter_key))
+                                                          key=meter_key, size=resolution))
                     job.status, job.started = "running", time.time()
                     try:
                         self._save(job)
@@ -531,6 +550,9 @@ class Studio:
 
     def _remaining(self, job, live):
         typical, now = self._typical(job), time.monotonic()
+        if live.eta and now - live.eta[1] < 60 and live.phase == "remote":      # 服务商自己报的最准
+            left = live.eta[0] - (now - live.eta[1])
+            return round(left) if left > 5 else None
         # 进度停住超过一分半，或已经超出平时耗时，就不再编一个剩余时间
         if not typical or live.resumed or live.phase == "fetching" or now - (live.step_at or live.start) > 90:
             return None
@@ -613,6 +635,7 @@ class Studio:
             for item in available:
                 row = self.channels.get(item["id"])
                 if row:
+                    item["short"], item["supplier_name"] = item["name"], suppliers.public_name(self.shared_models.settings, row)
                     item["name"] = suppliers.display_name(self.shared_models.settings, row, item["name"])
             allow_personal = self.can_personal(user)
             needs_choice = bool(prefs.get("default") in ("", "gpu") or prefs.get("video_choice_required") or
@@ -621,6 +644,8 @@ class Studio:
                 available.extend(providers.video_options(prefs))
             if allow_personal and prefs.get("channel"):
                 legacy = personal.public(prefs["channel"])
+                legacy["short"] = prefs["channel"].get("name") or legacy["model"]
+                legacy["supplier_name"] = suppliers.public_name(prefs, prefs["channel"])
                 legacy["name"] = suppliers.display_name(prefs, prefs["channel"],
                                                        prefs["channel"].get("name") or legacy["model"])
                 available.append(legacy)
@@ -689,8 +714,37 @@ class Studio:
     def stop(self):
         self._stop.set()
 
+    def refresh_abilities(self, rows=None):
+        """重新读一遍各服务商公布的能力。对方新开的功能会自动出现，不用重新配置。"""
+        done = set()
+        if rows is None:
+            with self.cond:
+                rows = [(r, self.http) for r in self.channels.rows if r.get("enabled")]
+                for name in list(self.personal.rows):
+                    user = self.config.users.get(name)
+                    prefs = self.personal.read(user) if user and not user.disabled else {}
+                    rows += [({**r, "api_key": prefs["credentials"][r["credential"]]}, self.personal_http)
+                             for r in prefs.get("bindings", {}).values() if r["category"] == "video"]
+                    if prefs.get("channel"):
+                        rows.append((prefs["channel"], self.personal_http))
+        for row, http in rows:
+            kind = channels.kind_of(row)
+            place = BOOK.site(row["base_url"])
+            if kind not in ("gateway", job_site.KIND) or (place, kind) in done or self.stopping:
+                continue
+            done.add((place, kind))
+            try:
+                if kind == "gateway":
+                    channels.models(row["base_url"], http, True)
+                else:
+                    channels.probe(row, http)
+            except Exception:
+                log.warning("没读到 %s 的模型能力，沿用上次的", place)
+
     def _housekeeping(self):
+        self._stop.wait(3)
         while not self._stop.is_set():
+            self.refresh_abilities()
             try:
                 self.clean_up()
             except Exception:
@@ -747,6 +801,20 @@ class Studio:
                 job.sent = True
                 self._save(job)
 
+        def on_unsent():
+            """对方明确没受理，这时又可以取消了。"""
+            with self.cond:
+                job.sent = False
+                self._save(job)
+
+        def on_route(kind):
+            with self.cond:
+                job.route = kind
+
+        def on_eta(seconds):
+            with self.cond:
+                live.eta = (seconds, time.monotonic())
+
         def on_task(number):
             with self.cond:
                 job.remote = number
@@ -763,11 +831,14 @@ class Studio:
             spec = {"id": job.id, "image": self.image_path(job), "refs": self.ref_paths(job), "prompt": job.prompt,
                     "width": job.width, "height": job.height, "seed": job.seed, "seconds": job.seconds,
                     "timeout": channels.TIMEOUT, "stop": lambda: live.stop, "task": job.remote,
-                    "on_send": on_send, "on_task": on_task, "paused": lambda: self.stopping}
+                    "on_send": on_send, "on_task": on_task, "paused": lambda: self.stopping, "on_unsent": on_unsent,
+                    "on_route": on_route, "on_eta": on_eta, "tier": job.tier}
             spec.update(mode=job.mode, ratio=job.ratio)
+            if job.remote and job.route:
+                spec["route"] = job.route
             if not job.has_image:
                 spec["image"] = None
-            if row.get("kind") == "seedance" and not job.remote:
+            if channels.kind_of(row) in ("seedance", "gateway") and not job.remote:
                 paths = self.input_paths(job)
                 spec.update(video_paths=paths["video"], audio_paths=paths["audio"])
             if live.links:

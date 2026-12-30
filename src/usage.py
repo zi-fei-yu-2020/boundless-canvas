@@ -20,8 +20,10 @@ def price(currency, raw):
     return currency, raw
 
 
-def quote(row, units=1):
-    currency, raw = price(row.get("currency", "CNY"), row.get("price", ""))
+def quote(row, units=1, size=""):
+    """分清晰度填了单价的，按实际要用的那一档算。"""
+    raw = (row.get("size_prices") or {}).get(size) or row.get("price", "")
+    currency, raw = price(row.get("currency", "CNY"), raw)
     return currency, int(Decimal(raw) * SCALE) * units if raw else None
 
 
@@ -48,8 +50,8 @@ def request_key(request):
     return value
 
 
-def entry(ident, category, model, quantity, payer, operation, batch=None, key=None):
-    currency, estimate = quote(model, quantity)
+def entry(ident, category, model, quantity, payer, operation, batch=None, key=None, size=""):
+    currency, estimate = quote(model, quantity, size)
     return dict(id=ident, category=category, model=model.get("model") or model.get("name") or "未命名模型",
                 binding=model.get("id", ""), revision=model.get("revision", ""), payer=payer,
                 quantity=quantity, currency=currency, estimate=estimate, operation=operation,
@@ -202,8 +204,9 @@ class Usage:
         def meter(response, data):
             nonlocal started, code, tokens
             if response is None:
-                self.begin(authorize(), row)
-                started = True
+                if not started:         # 换协议再试时仍是同一单
+                    self.begin(authorize(), row)
+                    started = True
             else:
                 code, tokens = response, token_count(data)
 

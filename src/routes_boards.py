@@ -48,7 +48,7 @@ def register(app, ctx):
             raise Fail(409, "分镜已变更，请重新预览。")
         job = studio.submit(user, plan["prompt"], "standard", source=first, seconds=plan["seconds"],
                             refs=refs, channel=channel, revision=body.get("revision", ""), attempt=attempt, stamp=stamp,
-                            mode=body.get("mode", ""), ratio=body.get("ratio", ""),
+                            mode=body.get("mode", ""), ratio=body.get("ratio", ""), resolution=body.get("size", ""),
                             meter_key=meter_key, public_origin=public_origin)
         return {"id": job.id}
 
@@ -79,8 +79,10 @@ def register(app, ctx):
         plan = boards.plan(board_id, user, body)
         if plan["model"] and plan["model"] != body.get("id"):
             raise Fail(409, "模型选择已变化，请重新确认。")
-        params = {"category": "image", "prompt": plan["prompt"], "sources": plan["sources"],
+        params = {"category": "image", "prompt": plan["prompt"], "sources": plan["sources"], "ratio": plan["ratio"],
                   "id": body.get("id"), "revision": body.get("revision")}
+        if body.get("background") is True:
+            return await run_in_threadpool(ctx.draw_later, user, params, plan, usage.request_key(request))
         return await ctx.slots.run(user, ctx.generate_content, user, params, plan, usage.request_key(request))
 
     @app.post("/api/boards/{board_id}/script")

@@ -20,6 +20,21 @@ def register(app, ctx):
     studio, boards, library = ctx.studio, ctx.boards, ctx.library
 
     def generate_content(user, body, plan=None, meter_key=None):
+        return prepare_content(user, body, plan, meter_key)[0]()
+
+    def draw_later(user, body, plan=None, meter_key=None):
+        """参数当场检查，生成放到后台。刷新、关页面都不影响。"""
+        work, row = prepare_content(user, body, plan, meter_key)
+        boards.check_assets(user)
+        place = plan or {}
+        return {"drawing": studio.drawings.start(
+            user, work, prompt=body["prompt"].strip(), model=row.get("name") or row["model"], ratio=body.get("ratio", ""),
+            sources=body.get("sources", []), key=meter_key, board=place.get("board", ""), node=place.get("node") or "", shot=place.get("shot", ""))}
+
+    ctx.draw_later = draw_later
+
+    def prepare_content(user, body, plan=None, meter_key=None):
+        """检查好输入，返回 (开始生成的函数, 模型)。"""
         category, prompt = body.get("category"), body.get("prompt")
         if category not in ("text", "image") or not isinstance(prompt, str) or not 0 < len(prompt.strip()) <= PROMPT_MAX:
             raise Fail(400, "请选择文字或图片，并填写有效的提示词。")
@@ -37,8 +52,8 @@ def register(app, ctx):
             raise Fail(400, "请选择可用的画面比例。")
         attempt = (plan or {}).get("attempt")
         if category == "text":
-            return studio.invoke(user, row, "polish", lambda m: {"text": providers.generate(
-                m, studio.personal_http, prompt.strip())}, attempt, meter_key)
+            return lambda: studio.invoke(user, row, "polish", lambda m: {"text": providers.generate(
+                m, studio.personal_http, prompt.strip())}, attempt, meter_key), row
         paths = [boards.asset_path(boards.asset(i, user)["id"]) for i in sources]
         if any(not p.is_file() for p in paths):
             raise Fail(410, "参考图已失效，请重新选择。")
@@ -46,9 +61,7 @@ def register(app, ctx):
             raise Fail(413, "参考图合计不能超过 30 MB。")
 
         def render(model):
-            # 比例写进描述：各家的尺寸参数不通用，写在描述里都认
-            wanted = prompt.strip() + (f"\n画面比例 {ratio}" if ratio else "")
-            data = providers.generate(model, studio.personal_http, wanted, paths)
+            data = providers.generate(model, studio.personal_http, prompt.strip(), paths, ratio)
             with studio.decoding:
                 image = media.read_image(data, original=True)
                 info = {"operation": "edit" if paths else "generate", "prompt": prompt.strip(),
@@ -61,14 +74,19 @@ def register(app, ctx):
                     raise Fail(500, "服务商已返回图片，但未能保存。请核对存储空间及服务商记录，避免重复扣费。") from None
             return {"asset": saved}
 
-        with boards.reserve_asset(user):
-            return studio.invoke(user, row, "edit" if paths else "generate", render, attempt, meter_key)
+        def work():
+            with boards.reserve_asset(user):
+                return studio.invoke(user, row, "edit" if paths else "generate", render, attempt, meter_key)
+
+        return work, row
 
     ctx.generate_content = generate_content
 
     @app.post("/api/create/content")
     async def content(request: Request, user=Depends(ctx.writer)):
         body = await read_body(request, 32768)
+        if body.get("background") is True and body.get("category") == "image":
+            return await run_in_threadpool(draw_later, user, body, None, usage.request_key(request))
         return await ctx.slots.run(user, generate_content, user, body, None, usage.request_key(request))
 
     def run_assistant(user, fields, image, meter_key):

@@ -7,6 +7,7 @@ import pytest
 
 from test_gateway import world, PIC, finished, post, submit, until  # noqa
 import gateway
+import legacy
 from test_providers import Provider, Reply, SITE, KEY, SETTINGS, save
 from test_boards import image_card, new_board, upload
 from test_board_graph import project
@@ -18,6 +19,7 @@ def application(w):
     w.settings.backend = "colab"  # 升级时可能残留旧环境变量
     w.settings.manual_gpu = True
     w.app = gateway.create_app(w.settings)
+    legacy.mount(w.app)
     w.studio = w.app.state.studio
     return w
 

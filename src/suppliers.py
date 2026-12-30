@@ -105,10 +105,14 @@ def update(settings, body, delete=False, *, admin=False):
         raise Fail(409, "供应商已变更，请刷新后重试。")
     linked = [m for m in bindings.values() if m["credential"] == ident]
     if delete:
-        if linked:
+        if linked and body.get("cascade") != "1":
             raise Fail(409, "请先移走或删除此供应商下的模型。")
+        for row in linked:
+            del bindings[row["id"]]
         del vendors[ident]
         del credentials[ident]
+        gone = {row["id"] for row in linked}
+        return ident, dict(suppliers=vendors, bindings=bindings, credentials=credentials, **forget(settings, gone))
     else:
         # 旧的站点视频接口支持自建服务，文字和图片仍须使用公网 HTTPS。
         if admin and all(m["category"] == "video" for m in linked):
@@ -144,7 +148,7 @@ def update(settings, body, delete=False, *, admin=False):
         if key or moved:
             for row in linked:
                 if moved and row.get("automatic") and channels.origin(url) != channels.origin(old["base_url"]):
-                    route = model_routes.route(url, row["model"], row["category"])
+                    route = {k: v for k, v in model_routes.route(url, row["model"], row["category"]).items() if k != "tools"}
                     row = {**row, **route}
                     if row["category"] == "video":
                         row["kind"] = row["protocol"] if row["protocol"] in video.NATIVE else "gateway"
@@ -161,6 +165,14 @@ def update(settings, body, delete=False, *, admin=False):
                     updated.update(resolutions=[], ratios=[], min_s=1, max_s=30)
                 bindings[row["id"]] = updated
     return ident, dict(suppliers=vendors, bindings=bindings, credentials=credentials)
+
+
+def forget(settings, gone):
+    """删掉的模型不再当默认。"""
+    out = {"defaults": {k: v for k, v in settings.get("defaults", {}).items() if v not in gone}}
+    if settings.get("default") in gone:
+        out.update(default=None, video_choice_required=True)
+    return out
 
 
 FAST_URLS = model_routes.FAST

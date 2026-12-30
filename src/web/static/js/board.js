@@ -89,7 +89,11 @@ async function openBoard(id, keepView, initial) {
   lastReply = "";
   BoardFlow.reset();
   Shots.reset(keepView);
-  if (!keepView) { chosen.clear(); past = []; drafts.clear(); batches.clear(); }
+  if (!keepView) {
+    chosen.clear(); past = []; drafts.clear(); batches.clear();
+    for (const group of cardRefs.values()) group.forEach(r => URL.revokeObjectURL(r.url));
+    cardRefs.clear(); cardModes.clear(); cardRatios.clear();
+  }
   if (!past.length) future = [];
   chosen = new Set([...chosen].filter(card));
   dirty = false;
@@ -547,6 +551,7 @@ function drawDock() {
     dock.className = "dock";
     dock.replaceChildren();
     if (!only) dockMany(dock, cards);
+    else if (only.type === "text" && generationCard) { BoardFlow.engineFor(only); dockWrite(dock, only); }
     else if (BoardFlow.special(only)) BoardFlow.dock(dock, only);
     else if (only.type === "image") {
       if (generationCard) { BoardFlow.engineFor(only); dockWrite(dock, only); }
@@ -554,7 +559,7 @@ function drawDock() {
     }
     else dockVideo(dock, only);
   }
-  if (only?.type === "image" && generationCard) dockEstimate(only);
+  if (only && generationCard) dockEstimate(only);
   placeDock();
 }
 
@@ -592,14 +597,17 @@ function refStrip(c) {
   const box = el("div", { className: "ref-mini" });
   const paint = () => {
     const list = cardRefs.get(c.id) || [];
-    const add = el("button", { type: "button", className: "quiet", textContent: list.length ? `参考图 ${list.length} 张，再加` : "加参考图" });
+    const add = el("button", { type: "button", className: "quiet", textContent: "＋ 添加素材" });
     add.addEventListener("click", () => $("refs").click());
     box.replaceChildren(...list.map((r, i) => {
-      const img = el("img", { src: r.url, alt: `参考图${i + 1}`, title: "点一下拿掉" });
+      const name = r.kind === "video" ? "视频" : r.kind === "audio" ? "音频" : "图片";
+      const img = el("button", { type: "button", title: "移除" + name, ariaLabel: "移除" + name + (i + 1) },
+        name === "图片" ? el("img", { src: r.url, alt: name }) : name, el("span", {}, "×"));
       img.addEventListener("click", () => {
         const next = [...(cardRefs.get(c.id) || [])];
         URL.revokeObjectURL(next[i].url);
         next.splice(i, 1);
+        cardModes.delete(c.id);
         if (next.length) cardRefs.set(c.id, next);
         else cardRefs.delete(c.id);
         paint();
@@ -612,15 +620,28 @@ function refStrip(c) {
     const files = [...$("refs").files];
     $("refs").value = "";
     const next = [...(cardRefs.get(c.id) || [])];
-    const max = videoRefLimit();
+    const bid = board.id;
+    const go = $("go");
+    if (go) go.disabled = true;
     for (const file of files) {
-      if (next.length >= max) { toast(`参考图最多 ${max} 张。`); break; }
-      if (!TYPES.includes(file.type)) { toast("参考图要 JPG、PNG 或 WebP。"); continue; }
+      const kind = VideoInputs.kind(file);
+      if (!kind) { toast("请添加图片、MP4 视频或 MP3、M4A、WAV 音频。"); continue; }
+      const n = VideoInputs.counts(!!c.asset, next);
+      if (n[kind + "s"] >= (kind === "image" ? 14 : 3)) { toast("素材已达上限。"); break; }
       const url = URL.createObjectURL(file);
       try {
-        next.push({ url, blob: await slim(file, await loadImage(url)) });
+        const blob = kind === "image" ? await slim(file, await loadImage(url), 1536) : file;
+        if (next.reduce((s, r) => s + r.blob.size, blob.size) > 30 * 1024 * 1024) {
+          URL.revokeObjectURL(url); toast("素材合计不能超过 30 MB。"); break;
+        }
+        next.push({ url, blob, kind });
       } catch { URL.revokeObjectURL(url); toast("有张参考图打不开。"); }
     }
+    if (bid !== board.id || !card(c.id)) {
+      next.forEach(r => URL.revokeObjectURL(r.url));
+      return;
+    }
+    cardModes.delete(c.id);
     cardRefs.set(c.id, next);
     paint();
     dockEstimate(c);
@@ -631,7 +652,7 @@ function refStrip(c) {
 
 function dockWrite(dock, c) {
   dock.classList.add("write");
-  const ask = el("textarea", { id: "ask", rows: 3, value: drafts.get(c.id) || "",
+  const ask = el("textarea", { id: "ask", rows: 3, value: drafts.get(c.id) ?? (c.type === "text" ? c.text : ""),
     placeholder: "想让它怎么动？写清动作、镜头和声音，例如：火车慢慢开过来，镜头跟着走，能听到汽笛声。" });
   ask.setAttribute("aria-label", "想让它怎么动");
   const much = el("p", { className: "tally", hidden: true });
@@ -641,7 +662,7 @@ function dockWrite(dock, c) {
   });
   tally(ask, much);
   const modes = el("section", { id: "modes", className: "modes" });
-  const engines = engineOptions(() => dockEstimate(c));
+  const engines = el("select", { id: "dock-engines", className: "video-select", ariaLabel: "视频模型" });
   const refs = refStrip(c);
   const seg = el("fieldset", { className: "seg" }, el("legend", { className: "sr", textContent: "出几条" }), ...[1, 2, 3].map((n) => {
     const radio = el("input", { type: "radio", name: "copies", checked: n === copies });
@@ -660,6 +681,7 @@ function dockWrite(dock, c) {
   const extras = [button("生成图片", () => BoardFlow.review(c, "image", ask.value), "", "quiet"),
     button("放大 2 倍", () => BoardFlow.upscale(c), "", "quiet"), button("节点设置", () => BoardFlow.settings(c), "", "quiet")];
   extras.push(button("加入分镜", () => Shots.attach(c), "", "quiet"));
+  if (c.type === "text") extras.length = 0;
   if (profileCards[c.id]) {
     const profile = profileCards[c.id];
     extras.push(button("带入设定 · " + profile.name, () => {
@@ -670,36 +692,49 @@ function dockWrite(dock, c) {
     }, "", "quiet"));
   }
   if (Creative.available()) extras.push(button("提示词助手", () => Creative.open(ask, {
-    source: { asset: c.asset, url: picture(c) }, preferred: BoardFlow.value(c, "textModel")
+    source: c.asset ? { asset: c.asset, url: picture(c) } : null, preferred: BoardFlow.value(c, "textModel")
   }), "", "quiet"));
-  dock.append(el("div", { className: "setting" }, el("strong", {}, "视频时长"), el("div", { id: "dock-length" }), close),
+  dock.append(el("div", { className: "setting" }, engines, close),
     ask, much, ...BoardFlow.inputs(c), ...(extras.length ? [el("div", { className: "ct-line" }, ...extras)] : []), refs,
-    ...(engines.length ? [el("fieldset", { className: "tiers engines", ariaLabel: "用哪边生成" }, ...engines)] : []),
-    el("div", { id: "dock-size", className: "setting", hidden: true }), modes,
+    el("div", { id: "dock-choice", className: "frame-choice", hidden: true }),
+    el("div", { className: "film-options" },
+      el("select", { id: "dock-ratio", ariaLabel: "画幅比例", hidden: true }),
+      el("select", { id: "dock-size", ariaLabel: "分辨率", hidden: true }),
+      el("select", { id: "dock-length", ariaLabel: "视频时长" })), modes,
+    el("div", { id: "dock-warning", className: "input-warning", hidden: true }),
     el("p", { className: "cost", id: "cost" }), el("div", { className: "row" }, seg, go),
     el("p", { className: "cost" }, "请不要用他人照片做冒充或违法的内容。"),
-    el("div", { className: "row foot" }, button("放大看这张图", () => look([c]), "", "quiet"), button("移出画布", () => drop([c]), "", "quiet")));
+    el("div", { className: "row foot" }, ...(c.asset ? [button("放大看这张图", () => look([c]), "", "quiet")] : []), button("移出画布", () => drop([c]), "", "quiet")));
 }
 let copies = 1;             // 一次出几条
+const cardModes = new Map(), cardRatios = new Map();
 const cardRefs = new Map(); // 画布上某张图带着的参考图 [{url, blob}]
 
 function dockEstimate(c) {
-  if (!state || !$("cost")) return;
+  if (!state || !$("cost") || generationCard !== c.id) return;
   routeNotice($("offline"), misses > 1);
   const ratio = ratioOf(c), refresh = () => dockEstimate(c);
-  drawOptions($("dock-length"), $("dock-size"), refresh);
   drawModes(ratio, (id) => { tier = id; refresh(); });
-  $("dock").querySelectorAll(".engines input").forEach((r) => { r.checked = r.value === engine; });
-  const unsupported = (cardRefs.get(c.id)?.length || 0) > videoRefLimit();
-  const add = $("dock").querySelector(".ref-mini button");
-  if (add) add.hidden = !videoRefLimit();
+  VideoInputs.modelSelect($("dock-engines"), refresh);
+  const model = VideoInputs.current(), n = VideoInputs.counts(!!c.asset, cardRefs.get(c.id) || []);
+  const use = VideoInputs.mode(n, cardModes.get(c.id));
+  VideoInputs.options($("dock-length"), $("dock-size"), model, use, refresh);
+  const frame = cardRatios.get(c.id) || "";
+  const unsupported = model && VideoInputs.problem(model, n, use, frame, secs, pickedSize());
+  VideoInputs.toggle($("dock-choice"), n, use, v => { cardModes.set(c.id, v); refresh(); });
+  VideoInputs.ratioPicker($("dock-ratio"), model, use, frame, v => { cardRatios.set(c.id, v); refresh(); });
+  VideoInputs.suggest($("dock-warning"), unsupported, n, use, m => {
+    engine = m.id; enginePicked = true; refresh();
+  }, secs, frame);
   $("go").textContent = goText();
   $("go").disabled = unsupported || misses > 1 || !canSubmit() || [...batches].some((b) => b.sending && b.source === c.id);
   if (!validEngine(engine)) {
     $("cost").replaceChildren(el("a", { href: "/my-config", textContent: "前往我的配置，选择出片方式" }));
     return;
   }
-  $("cost").textContent = unsupported ? "该接口只支持首帧，请移除额外参考图。" : misses > 1 ? "" : generationNote(ratio, copies);
+  $("cost").textContent = unsupported || misses > 1 ? "" : [generationNote(ratio, copies),
+    n.videos && "参考视频可能额外计费", model.inputs?.provisional && use !== "first" && "供应商尚未确认此用法"].filter(Boolean).join(" · ");
+  placeDock();
 }
 
 function dockVideo(dock, c) {
@@ -805,19 +840,28 @@ function showCompleted() {
 }
 
 async function generate(c, prompt, count, prepared = null) {
-  if (!prepared && BoardFlow.hasContext(c)) return BoardFlow.review(c, "video", prompt, count);
+  if (c.asset && !prepared && BoardFlow.hasContext(c)) return BoardFlow.review(c, "video", prompt, count);
   if (!prompt) { $("ask").focus(); throw new Error("请写一句想让它怎么动。"); }
   const go = $("go");
   const boardId = board.id;
   const form = new FormData();
-  form.append("from_asset", c.asset);
+  const files = [...(prepared?.files || []).map(blob => ({ kind: "image", blob })), ...(cardRefs.get(c.id) || [])];
+  const n = VideoInputs.counts(!!c.asset, files);
+  const use = prepared?.mode || VideoInputs.mode(n, cardModes.get(c.id));
+  const ratio = cardRatios.get(c.id) || "";
+  const issue = VideoInputs.problem(VideoInputs.current(), n, use, ratio, secs, pickedSize());
+  if (issue) throw new Error(issue);
+  if (c.asset) form.append("from_asset", c.asset);
+  else if (n.images) {
+    const [first] = files.splice(files.findIndex(r => r.kind === "image"), 1);
+    form.append("image", first.blob, "image");
+  }
   form.append("prompt", prompt);
   form.append("tier", tier);
   form.append("seconds", secs);
   appendEngine(form);
   appendSize(form);
-  for (const blob of prepared?.files || []) form.append("ref", blob, "ref");
-  for (const r of cardRefs.get(c.id) || []) form.append("ref", r.blob, "ref");
+  VideoInputs.append(form, files, use, ratio);
   const made = [];
   const batch = { source: c.id, prompt: prepared?.draft ?? prompt, ids: [], sending: true };
   batches.add(batch);
@@ -848,11 +892,10 @@ async function generate(c, prompt, count, prepared = null) {
 
 async function retry(c) {
   const j = jobOf(c), form = new FormData();
-  form.append("from_job", j.id);
+  await VideoInputs.retry(form, j);
   form.append("prompt", j.prompt);
   form.append("tier", state.tiers.some((t) => t.id === j.tier) ? j.tier : state.tiers[0].id);
   retryOptions(form, j);
-  for (const blob of await refsOf(j)) form.append("ref", blob, "ref");
   const { id } = await send("/api/jobs", form);
   const fresh = (await get("/api/state?page=1&watch=" + id)).jobs.find((x) => x.id === id);
   jobs.set(id, fresh || { ...j, id, status: "running", step: 0, sent: false, error: null, refetch: false });
@@ -888,7 +931,12 @@ async function goOn(c, at) {
 async function another(c) {
   // 回到这条视频用的那张图，带上原来的要求，改几个字再出一版
   let source = card(c.from);
-  if (source?.type !== "image") {
+  const j = jobOf(c);
+  const blobs = await VideoInputs.restore(j);
+  if (j.has_image === false) {
+    source = { type: "text", text: j.prompt, id: newId(), x: c.x, y: c.y };
+    change(() => { board.cards.push(source); freeSpot(source, c.x - 350, c.y); });
+  } else if (source?.type !== "image") {
     const made = await assetFrom(c, "source");
     change(() => {
       board.cards.push(made);
@@ -898,12 +946,10 @@ async function another(c) {
     source = made;
   }
   drafts.set(source.id, jobOf(c).prompt);
-  if (jobOf(c).refs) {
-    try {
-      const blobs = await refsOf(jobOf(c));
-      cardRefs.set(source.id, blobs.map((blob) => ({ url: URL.createObjectURL(blob), blob })));
-    } catch (e) { toast(e.message); }
-  }
+  for (const r of cardRefs.get(source.id) || []) URL.revokeObjectURL(r.url);
+  cardRefs.set(source.id, blobs.map(blob => ({ url: URL.createObjectURL(blob), blob, kind: VideoInputs.kind(blob) })));
+  cardModes.set(source.id, j.mode || "");
+  cardRatios.set(source.id, j.ratio || "");
   if (jobOf(c).channel && channelList().some((x) => x.id === jobOf(c).channel)) { engine = jobOf(c).channel; enginePicked = true; }
   if (state.tiers.some((t) => t.id === jobOf(c).tier)) tier = jobOf(c).tier;
   secs = canDo(jobOf(c).seconds);

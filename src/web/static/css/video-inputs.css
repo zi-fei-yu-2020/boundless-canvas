@@ -1,0 +1,48 @@
+/* 复用作品区的松墨底和帧标。两张图片时等宽并排，直接读出方向。 */
+.video-select, .film-options select, .film-ratio {
+  min-width: 0; max-width: 100%; padding: 8px 10px; height: 40px;
+  font: 500 var(--t-s) var(--font); color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-s);
+  text-overflow: ellipsis; cursor: pointer;
+}
+.video-select { width: 100%; }
+.film-options, .film-caption, .frame-choice { display: flex; align-items: center; gap: 8px; }
+.film-options select { flex: 1; background: var(--well); border-color: transparent; font-variant-numeric: tabular-nums; }
+.film-caption { justify-content: space-between; }
+.frame-choice { background: var(--well); border-radius: 99px; padding: 3px; flex: none; gap: 0; }
+.frame-choice button { border-radius: 99px; min-height: 30px; padding: 3px 11px; font-size: var(--t-xs); color: var(--soft); }
+.frame-choice [aria-pressed=true] { background: var(--panel); color: var(--ink); box-shadow: var(--shade-s); font-weight: 700; }
+.film-inputs { display: flex; flex-direction: column; gap: 10px; }
+.film-inputs .photo { position: relative; height: clamp(120px, 17vh, 185px); min-width: 0; }
+.film-inputs .photo.has { height: clamp(145px, 21vh, 240px); }
+.film-inputs .put .icon { width: 30px; height: 30px; margin: 0; }
+.film-inputs .put strong { font-size: var(--t-m); }
+.film-inputs .more-refs { min-height: 36px; font-size: var(--t-xs); justify-content: center; }
+.film-inputs .ref { height: 64px; width: 64px; }
+.film-inputs .ref:not(.image) { width: 100px; background: var(--well); color: var(--soft); border-radius: var(--r-s); }
+.film-inputs .ref span { display: block; padding: 10px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--t-xs); }
+.film-inputs .film-role, .film-inputs .ref b { position: absolute; bottom: 7px; left: 6px; border-radius: 6px; padding: 3px 6px; color: var(--on-scrim); background: var(--scrim); font-size: 12px; line-height: 16px; }
+.film-inputs .row:not(:empty) + button { font-size: 22px; width: 44px; height: 44px; padding: 0; flex: none; }
+.film-inputs.two-frames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.two-frames .refs { display: contents; }
+.two-frames .ref { width: 100%; height: 100%; }
+.two-frames .ref img { position: absolute; inset: 0; object-fit: contain; object-position: center; background: var(--pine); border-radius: var(--r-m); }
+.two-frames .ref button, .two-frames .drop { right: 6px; top: 6px; width: 30px; height: 30px; }
+.two-frames .row:not(:empty) + button { grid-column: span 2; width: 100%; height: 34px; min-height: 34px; font-size: var(--t-xs); }
+.input-warning { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-s); background: var(--note); color: var(--on-note); font-size: var(--t-xs); overflow-wrap: anywhere; }
+.input-warning button { padding: 6px 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+#composer:has(.video-select) { gap: 10px; }
+#composer .ask textarea { min-height: 92px; flex-basis: 92px; }
+#composer .ask { max-height: 210px; }
+#composer .assist-tools { flex-wrap: wrap; }
+@media (max-width: 420px) {
+  .film-caption { flex-wrap: wrap; }
+  .film-options { gap: 5px; }
+  .film-options select { padding: 5px 3px; font-size: 13px; }
+}
+
+.ref-mini button[aria-label] { display: inline-flex; gap: 5px; align-items: center; padding: 3px 6px; border-radius: var(--r-s); background: var(--well); font-size: var(--t-xs); }
+.ref-mini button[aria-label] span { font-size: 17px; color: var(--soft); }
+.dock .frame-choice button { flex: 1; }
+.dock .setting .video-select { flex: 1; width: 0; }
+.dock.write > * { flex-shrink: 0; }

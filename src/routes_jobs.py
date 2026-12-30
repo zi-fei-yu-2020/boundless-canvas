@@ -35,18 +35,21 @@ def register(app, ctx):
     @app.post("/api/jobs")
     async def submit(request: Request, user=Depends(ctx.writer)):
         await run_in_threadpool(studio.check_limits, user)    # 没额度就不必收图
-        text, data, refs = await ctx.read_form(
-            request, {"prompt", "tier", "seconds", "from_job", "from_asset", "channel", "resolution", "revision"},
-            media.REFS_MAX)
+        text, data, refs, videos, audios = await ctx.read_form(
+            request, {"prompt", "tier", "seconds", "from_job", "from_asset", "channel", "resolution", "revision", "mode", "ratio"},
+            media.VIDEO_IMAGES_MAX - 1, audiovisual=True)
         source = None
         if text.get("from_job"):
-            source = studio.image_path(ctx.find(text["from_job"], user))
+            previous = ctx.find(text["from_job"], user)
+            if previous.has_image:
+                source = studio.image_path(previous)
         elif text.get("from_asset"):
             source = boards.asset_path(boards.asset(text["from_asset"], user)["id"])
         seconds = text.get("seconds", str(SECONDS))
         job = await run_in_threadpool(studio.submit, user, text.get("prompt", ""), text.get("tier", "standard"),
                                       data, source, int(seconds) if re.fullmatch(r"[0-9]{1,3}", seconds) else 0, refs,
                                       text.get("channel", ""), text.get("resolution", ""), text.get("revision", ""),
+                                      mode=text.get("mode", ""), ratio=text.get("ratio", ""), videos=videos, audios=audios,
                                       meter_key=usage.request_key(request), public_origin=ctx.public_origin(request))
         return JSONResponse({"id": job.id}, 202)
 
@@ -69,18 +72,29 @@ def register(app, ctx):
         boards.forget(job.id)
         return {"ok": True}
 
-    @app.api_route("/api/media-frame/{token}.jpg", methods=["GET", "HEAD"])
-    def media_frame(token: str):
-        # 只在本次出片期间提供这一张首帧，随机链接不写入任务文件。
-        if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+    types = {".jpg": "image/jpeg", ".mp4": "video/mp4", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
+
+    @app.api_route("/api/media-frame/{filename}", methods=["GET", "HEAD"])
+    def media_frame(filename: str):
+        # 每个文件独立授权，只存在于当前任务内存中，取消或结束即失效。
+        if re.fullmatch(r"[A-Za-z0-9_-]{43}\.(jpg|mp4|mp3|m4a|wav)", filename):
             with studio.cond:
-                for jid, live in studio.lives.items():
-                    if (live.frame_url.endswith("/" + token + ".jpg") and not live.stop
-                            and time.monotonic() - live.start < 1800):
-                        path = studio.image_path(studio.jobs[jid])
-                        if path.is_file():
-                            return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
-        raise Fail(404, "首帧链接已失效。")
+                for live in studio.lives.values():
+                    if live.stop or time.monotonic() - live.start >= 1800:
+                        continue
+                    for url, path in live.links.items():
+                        if url.endswith("/" + filename) and path.is_file():
+                            return FileResponse(path, media_type=types[path.suffix], headers={"Cache-Control": "no-store"})
+        raise Fail(404, "素材链接已失效。")
+
+    @app.get("/api/jobs/{job_id}/input/{kind}/{n}")
+    def input_file(job_id: str, kind: str, n: int, user=Depends(ctx.current)):
+        job = ctx.find(job_id, user)
+        paths = studio.input_paths(job).get(kind, [])
+        if kind not in ("video", "audio") or not 1 <= n <= len(paths):
+            raise Fail(404, "未找到原始素材。")
+        path = paths[n - 1]
+        return ctx.send_file(path, media_type=types[path.suffix])
 
     @app.get("/api/jobs/{job_id}/image")
     def image(job_id: str, user=Depends(ctx.current)):
@@ -95,7 +109,11 @@ def register(app, ctx):
 
     @app.get("/api/jobs/{job_id}/frame")
     def frame(job_id: str, user=Depends(ctx.current)):
-        return ctx.send_file(studio.frame_path(ctx.find(job_id, user)), media_type="image/jpeg")
+        job = ctx.find(job_id, user)
+        poster = studio.poster_path(job)
+        if job.status == "done" and poster.is_file():
+            return ctx.send_file(poster, media_type="image/jpeg")
+        return FileResponse(studio.frame_path(job), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/jobs/{job_id}/video")
     def video(job_id: str, download: str = "", user=Depends(ctx.current)):

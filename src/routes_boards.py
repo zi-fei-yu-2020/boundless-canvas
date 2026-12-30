@@ -26,13 +26,13 @@ def register(app, ctx):
             raise Fail(409, "所选视频接口已变化，请重新确认。")
         if providers.is_personal(channel) and not body.get("revision"):
             raise Fail(409, "请重新选择个人视频接口。")
-        if len(plan["sources"]) > media.REFS_MAX:
-            raise Fail(400, f"视频最多支持 {media.REFS_MAX} 张参考图。")
+        if len(plan["sources"]) >= media.VIDEO_IMAGES_MAX:
+            raise Fail(400, f"视频一次最多使用 {media.VIDEO_IMAGES_MAX} 张图片。")
         return submit_video(user, body, plan, meter_key=meter_key, public_origin=public_origin)
 
     def submit_video(user, body, plan, attempt=None, stamp=None, meter_key=None, public_origin=""):
         channel = body["id"]
-        first = boards.asset_path(boards.asset(plan["first"], user)["id"])
+        first = boards.asset_path(boards.asset(plan["first"], user)["id"]) if plan["first"] else None
         refs = []
         with studio.decoding:
             for aid in plan["sources"]:
@@ -48,6 +48,7 @@ def register(app, ctx):
             raise Fail(409, "分镜已变更，请重新预览。")
         job = studio.submit(user, plan["prompt"], "standard", source=first, seconds=plan["seconds"],
                             refs=refs, channel=channel, revision=body.get("revision", ""), attempt=attempt, stamp=stamp,
+                            mode=body.get("mode", ""), ratio=body.get("ratio", ""),
                             meter_key=meter_key, public_origin=public_origin)
         return {"id": job.id}
 

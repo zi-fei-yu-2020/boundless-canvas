@@ -254,6 +254,7 @@ const Pictures = (() => {
   function useFrame(row) {
     if (modal.open) modal.close();
     mode(false);
+    frameChoice = "";
     setPicked({ asset: row.id, url: url(row), ratio: row.width / row.height });
     $("photo").scrollIntoView({ block: "center" });
   }
@@ -372,7 +373,7 @@ const Pictures = (() => {
       await send("/api/library/delete", { kind: "image", id: row.id, rev: row.meta_rev || 0 });
       const at = sources.findIndex((s) => s.id === row.id);
       if (at >= 0) sources.splice(at, 1);
-      if (picked?.asset === row.id) setPicked(null);
+      if (picked?.asset === row.id) await removePicked();
       modal.close();
       updateForm();
       await load(gallery.page);

@@ -4,8 +4,8 @@ from urllib.parse import urlsplit
 
 import channels
 from basics import Fail
+from video_protocols import GROK_HOSTS, MOXING
 
-MOXING = {"www.moxing.pro", "moxing.pro", "api.moxing.pro"}
 FAST = {channels.FAST_SITE, "https://fastaitoken.com", channels.FAST_VIDEO}
 VIDEO = re.compile(r"video|seedance|hailuo|minimax[-_]h[0-9]|sora|kling|veo[-_.0-9]|vidu|(?:^|[-_.])(?:t2v|i2v|r2v)(?:$|[-_.])|海螺")
 IMAGE = re.compile(r"image|imagen|dall[-_]?e|seedream|nano[-_ ]?banana|flux|stable[-_]diffusion|midjourney|文生图")
@@ -83,7 +83,7 @@ def route(url, model, category="", *, meta=None, source=""):
             protocol = "gateway"
         elif host in MOXING:
             protocol = "media-task"
-        elif host == "api.x.ai":
+        elif host in GROK_HOSTS:
             protocol = "grok"
         elif native(url) == "seedance":
             protocol = "seedance"

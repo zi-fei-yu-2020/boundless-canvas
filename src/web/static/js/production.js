@@ -278,7 +278,7 @@
       const node = group("pr-entry", line(...(cover ? [el("img", { className: "pr-cover", src: cover, alt: "" })] : []), details, status));
       if (model) node.append(note([model.payer, Shots.modelName(model), model.cost == null ? "" : "预估 " + model.currency + " " + model.cost/plan.scale,
         model.reference && model.cost == null && (model.payer === "个人接口" || state.me.admin) ? "内置参考价 US$" + [...new Set(model.reference)].join("–") + "，非实际报价" : "",
-        item.depends ? "接前镜尾帧" : ""].filter(Boolean).join(" · ")));
+        VideoInputs.title[item.mode], model.inputs?.provisional && item.mode !== "first" && "供应商尚未确认该用法", item.depends ? "接前镜尾帧" : ""].filter(Boolean).join(" · ")));
       if (item.reason) node.append(note(item.reason));
       if (item.text) node.append(el("p", {}, item.text));
       body.append(node);

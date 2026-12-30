@@ -80,6 +80,11 @@ class Job:
     remote: str = ""            # 接口给的任务号。重启或重新取片靠它接着问，不重新下单
     out_label: str = ""         # 接口实际会出的比例和分辨率，例如 16:9 · 768p
     library: dict = field(default_factory=dict)
+    mode: str = ""              # 旧任务为空，默认沿用原图与参考图
+    ratio: str = ""
+    has_image: bool = True
+    videos: list = field(default_factory=list)
+    audios: list = field(default_factory=list)
     resolution: str = ""        # 用户选的分辨率，例如 768p。空着表示按画面自动选
 
     @property
@@ -102,7 +107,7 @@ class Live:
     phase: str = None
     stop: bool = False          # 有人点了取消，正在停
     sealed: bool = False        # 成片已经收下，来不及取消了
-    frame_url: str = ""
+    links: dict = field(default_factory=dict)
     resumed: bool = False       # 接着问或重新取片，耗时不代表平时
 
 
@@ -178,8 +183,17 @@ class Studio:
     def ref_paths(self, job):
         return [self.dirs["images"] / f"{job.id}.r{i}.jpg" for i in range(1, job.refs + 1)]
 
+    def input_paths(self, job):
+        return {"image": ([self.image_path(job)] if job.has_image else []) + self.ref_paths(job),
+                **{kind: [self.dirs["images"] / f"{job.id}.{kind}{n}.{ext}"
+                          for n, ext in enumerate(getattr(job, kind + "s")) if ext in ("mp4", "mp3", "m4a", "wav")]
+                   for kind in ("video", "audio")}}
+
     def frame_path(self, job):
         return self.dirs["frames"] / f"{job.id}.jpg"
+
+    def poster_path(self, job):
+        return self.dirs["frames"] / f"{job.id}.poster.jpg"
 
     def video_path(self, job):
         return self.s.output / f"{job.id}.mp4"
@@ -244,7 +258,7 @@ class Studio:
             self._limits(user, share, channel, attempt)
 
     def submit(self, user, prompt, tier, data=None, source=None, seconds=SECONDS, refs=(), channel="", resolution="", revision="",
-               attempt=None, stamp=None, meter_key=None, public_origin=""):
+               attempt=None, stamp=None, meter_key=None, public_origin="", *, mode="", ratio="", videos=(), audios=()):
         """data 是刚上传的图片内容；source 是已经存好的底图路径，两者给一个。refs 是参考图内容。
         网页明确提交出片方式。旧客户端未选时按账户默认设置。"""
         channel = (channel or "").strip()
@@ -257,23 +271,25 @@ class Studio:
             raise Fail(400, "没有这个档位。")
         if not isinstance(seconds, int) or not 1 <= seconds <= 60:
             raise Fail(400, "不能做这个时长。")
-        if len(refs) > media.REFS_MAX:
-            raise Fail(400, f"参考图最多 {media.REFS_MAX} 张。")
+        if len(refs) >= media.VIDEO_IMAGES_MAX:
+            raise Fail(400, f"视频一次最多使用 {media.VIDEO_IMAGES_MAX} 张图片。")
         channel = self._resolve_channel(user, channel)
         row = self._channel(user, channel)
         if not row:
             raise Fail(400, "这个接口不存在，或已经停用。")
         if revision and revision != row.get("revision"):
             raise Fail(409, "接口已变更，请刷新再提交。")
-        frame_url = ""
-        if video.needs_public_frame(row):
+        has_image = source is not None or data is not None
+        if refs and not has_image:
+            raise Fail(400, "第一张图片缺失，请重新添加素材。")
+        mode = video.input_mode(row, int(has_image) + len(refs), len(videos), len(audios), mode, ratio,
+                                seconds, resolution)
+        origin = ""
+        if video.needs_public_frame(row) and (has_image or videos or audios):
             try:
                 origin = personal.clean_url(self.s.public_url or public_origin)
             except Fail:
-                raise Fail(400, "该模型需要公网 HTTPS 首帧。请通过公网域名访问、配置 CANVAS_PUBLIC_URL，或改用 MiniMax-H3。") from None
-            frame_url = origin + "/api/media-frame/" + secrets.token_urlsafe(32) + ".jpg"
-        if len(refs) > row.get("max_refs", media.REFS_MAX):
-            raise Fail(400, "该视频协议只支持一张首帧，请移除额外参考图。")
+                raise Fail(400, "该模型需要通过公网 HTTPS 读取素材。请使用站点域名，或联系管理员配置 CANVAS_PUBLIC_URL。") from None
         if not channels.seconds_ok(row, seconds):
             lo, hi = channels.span(row)
             if channels.kind_of(row) == "simple":
@@ -294,7 +310,9 @@ class Studio:
                 except OSError:
                     raise Fail(410, "原来的图片已经不在了，请重新上传。") from None
             else:
-                img = media.read_image(data)
+                img = media.read_image(data) if has_image else None
+            clips = [media.check_reference(v, "video") for v in videos]
+            sounds = [media.check_reference(a, "audio") for a in audios]
             extra = []
             for i, ref in enumerate(refs, 1):
                 try:
@@ -303,17 +321,34 @@ class Studio:
                     raise Fail(e.status, f"参考图 {i}：{e.message}") from None
                 small.thumbnail((media.REF_MAX_SIDE, media.REF_MAX_SIDE))
                 extra.append(small)
-            width, height = media.pick_canvas(*img.size, TIERS[tier]["canvas"])
+            width, height = media.pick_canvas(*(img.size if img else (16, 9)), TIERS[tier]["canvas"])
+            if ratio:
+                x, y = map(int, ratio.split(":"))
+                width, height = x * 64, y * 64
+            label = channels.look(row, width, height, resolution)
             job = Job(attempt or secrets.token_hex(12), user.name, prompt, tier, width, height,
                       secrets.randbelow(2**48), time.time(), seconds=seconds, refs=len(extra),
-                      channel=channel, out_label=channels.look(row, width, height, resolution), resolution=resolution,
+                      channel=channel, out_label=" · ".join(filter(None, (ratio, label))), resolution=resolution,
+                      mode=mode, ratio=ratio, has_image=has_image, videos=clips, audios=sounds,
                       personal_revision=row["revision"] if providers.is_personal(channel) else "",
                       channel_stamp="" if providers.is_personal(channel) else channel_stamp(row))
             try:
                 for small, path in zip(extra, self.ref_paths(job)):
                     small.save(path, "JPEG", quality=92, subsampling=0)
-                img.save(self.image_path(job), "JPEG", quality=95, subsampling=0)
-                media.fit_image(img, (width // 2, height // 2)).save(self.frame_path(job), "JPEG", quality=86)
+                paths = self.input_paths(job)
+                for kind, blobs in (("video", videos), ("audio", audios)):
+                    for path, blob in zip(paths[kind], blobs):
+                        path.write_bytes(blob)
+                if img:
+                    img.save(self.image_path(job), "JPEG", quality=95, subsampling=0)
+                preview = img or Image.new("RGB", (width, height), "#14312d")
+                media.fit_image(preview, (width // 2, height // 2)).save(self.frame_path(job), "JPEG", quality=86)
+                links = {}
+                if origin:
+                    for group in paths.values():
+                        for path in group:
+                            url = origin + "/api/media-frame/" + secrets.token_urlsafe(32) + path.suffix
+                            links[url] = path
                 with self.cond:
                     self.check_room(user, job.share, channel, attempt)   # 解码期间别人可能已经占了位置
                     if providers.is_personal(channel) and not self.personal.for_job(job):
@@ -333,9 +368,9 @@ class Studio:
                         self.usage.finish(job.id, "failed", "未能保存任务，未派发。")
                         raise
                     self.jobs[job.id] = job
-                    self.lives[job.id] = Live(time.monotonic(), frame_url=frame_url)
+                    self.lives[job.id] = Live(time.monotonic(), links=links)
             except BaseException:
-                for path in (self.image_path(job), self.frame_path(job), *self.ref_paths(job)):
+                for path in [self.frame_path(job), *(p for group in self.input_paths(job).values() for p in group)]:
                     path.unlink(missing_ok=True)
                 raise
         self._spawn(job)
@@ -461,7 +496,7 @@ class Studio:
         with self.cond:
             if job.status in ("queued", "running"):
                 raise Fail(409, "这条还没做完，不能删。")
-            files = [self.image_path(job), self.frame_path(job), self.video_path(job), *self.ref_paths(job)]
+            files = [self.frame_path(job), self.poster_path(job), self.video_path(job), *(p for group in self.input_paths(job).values() for p in group)]
             if self.s.backup and job.backup:
                 files.append(self.s.backup / self._backup_name(job))
             job.deleted, job.prompt, job.error = time.time(), "", None
@@ -508,6 +543,8 @@ class Studio:
         out = {"id": job.id, "status": job.status, "prompt": job.prompt, "tier": job.tier,
                "tier_label": TIERS.get(job.tier, {}).get("label") or OLD_TIERS.get(job.tier, ""),
                "width": job.width, "height": job.height, "created": job.created,
+               "mode": job.mode, "ratio": job.ratio, "has_image": job.has_image,
+               "videos": len(job.videos), "audios": len(job.audios),
                "seconds": job.seconds, "refs": job.refs, "out_label": job.out_label, "finished": job.finished,
                "took_s": job.took_s, "error": job.error, "silent": job.silent,
                "mine": job.owner == user.name, "owner": job.owner}
@@ -665,7 +702,7 @@ class Studio:
         now = now or time.time()
         with self.cond:
             stale = [p for j in self.jobs.values() if j.status == "cancelled" and now - (j.finished or j.created) > CANCELLED_KEEP
-                     for p in (self.image_path(j), *self.ref_paths(j))]
+                     for group in self.input_paths(j).values() for p in group]
             busy = set(self.lives)
         stale += [p for p in self.s.output.glob("*.part") if p.stem not in busy and now - p.stat().st_mtime > 86400]
         for path in stale:
@@ -727,8 +764,18 @@ class Studio:
                     "width": job.width, "height": job.height, "seed": job.seed, "seconds": job.seconds,
                     "timeout": channels.TIMEOUT, "stop": lambda: live.stop, "task": job.remote,
                     "on_send": on_send, "on_task": on_task, "paused": lambda: self.stopping}
-            if live.frame_url:
-                spec["frame_url"] = live.frame_url
+            spec.update(mode=job.mode, ratio=job.ratio)
+            if not job.has_image:
+                spec["image"] = None
+            if row.get("kind") == "seedance" and not job.remote:
+                paths = self.input_paths(job)
+                spec.update(video_paths=paths["video"], audio_paths=paths["audio"])
+            if live.links:
+                urls = {path: url for url, path in live.links.items()}
+                for kind, group in self.input_paths(job).items():
+                    spec[kind + "_urls"] = [urls[p] for p in group]
+                if job.has_image:
+                    spec["frame_url"] = spec["image_urls"][0]
             if job.resolution:
                 spec["resolution"] = job.resolution
             http = self.personal_http if providers.is_personal(job.channel) else self.http
@@ -742,6 +789,8 @@ class Studio:
                 raise RuntimeError("接口没有产出文件")
             os.replace(part, out)
             duration = media.media_seconds(out)
+            if job.mode in ("text", "last", "reference"):
+                job.width, job.height = media.poster(out, self.poster_path(job)) or (job.width, job.height)
             try:
                 peak = media.audio_peak(out)
             except Exception as e:

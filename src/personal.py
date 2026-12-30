@@ -13,6 +13,7 @@ import uuid
 from cryptography.fernet import Fernet
 
 import channels
+import video_protocols as video
 from basics import Fail, write_json
 
 
@@ -221,8 +222,8 @@ def public(row):
                 "tiers": channels.offers(row), "prices": {}, "resolutions": row["resolutions"],
                 "ratios": row["ratios"], "min_s": row["min_s"], "max_s": row["max_s"],
                 "typical_s": row.get("typical_s", 180), "revision": row["revision"],
-                "max_refs": row.get("max_refs"), "price": row.get("price", ""), "currency": row.get("currency", "CNY")}
-    return {"id": "personal", "name": "我的接口", "kind": "gateway", "model": row["model"],
+                **video.options(row), "price": row.get("price", ""), "currency": row.get("currency", "CNY")}
+    return {**video.options(row), "id": "personal", "name": "我的接口", "kind": "gateway", "model": row["model"],
             "tiers": channels.offers(row), "prices": channels.prices_for(row["model"]),
             "resolutions": row["resolutions"], "ratios": row["ratios"], "min_s": row["min_s"], "max_s": row["max_s"],
             "typical_s": row.get("typical_s", 180), "revision": row["revision"]}

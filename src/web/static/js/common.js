@@ -223,11 +223,14 @@ function videoProtocol(kind) {
     "media-task": { example: "例如 MiniMax-H3", note: "使用 /v1/media/generations 提交，按任务号读取成片。" },
     "videos-json": { example: "例如 grok-imagine-video 或 minimax-h3-time", note: "服务商要求 POST /v1/videos 时选此项。支持首帧和任务内容下载，模型未列出时可手填 ID。" },
     grok: { example: "例如 grok-imagine-video", note: "用于 /v1/videos/generations 的 xAI 协议。中转若要求 /v1/videos，请改选「视频任务」。" },
-    seedance: { example: "模型 ID 或 ep- 接入点 ID", note: "方舟或 ModelArk 接口。填写区域地址或含 /api/v3 的地址，使用一张首帧。可手填接入点 ID。" }
+    seedance: { example: "模型 ID 或 ep- 接入点 ID", note: "方舟或 ModelArk 接口。可填写模型 ID 或接入点 ID。" }
   })[kind];
 }
-function videoRefLimit(id = engine) {
-  return channelList().find((c) => c.id === id)?.max_refs ?? state?.limits.refs ?? 8;
+function videoFeatures(m) {
+  const c = m?.inputs;
+  if (!c || c.provisional) return "图生视频";
+  return [c.text && "文生视频", c.pair ? "首尾帧" : "图生视频",
+    c.videos && c.audios ? "全能参考" : c.images > 1 && "多图参考"].filter(Boolean).join(" / ");
 }
 const lengths = (id = engine) => {
   const c = channelList().find((x) => x.id === id);
@@ -238,21 +241,6 @@ const lengths = (id = engine) => {
   return state?.limits.lengths || [5];
 };
 const canDo = (s) => (lengths().includes(s) ? s : lengths()[0]);
-
-function lengthRow(onPick) {      // 选视频多长。档位一多就换成下拉，免得一排按钮溢出去
-  const list = lengths();
-  if (list.length > 3) {
-    const pick = el("select", { ariaLabel: "视频时长" }, ...list.map((s) => el("option", { value: s, textContent: `${s} 秒` })));
-    pick.value = String(secs);
-    pick.addEventListener("change", () => { secs = +pick.value; onPick(); });
-    return el("div", { className: "long-pick" }, pick);
-  }
-  return el("fieldset", { className: "seg lengths" }, el("legend", { className: "sr", textContent: "视频时长" }), ...list.map((s) => {
-    const radio = el("input", { type: "radio", name: "seconds", value: s, checked: s === secs });
-    radio.addEventListener("change", () => { secs = s; onPick(); });
-    return el("label", {}, radio, `${s} 秒`);
-  }));
-}
 
 function lengthNote(count = 1) {  // 长的占几份额度，只有限额的人才用知道
   const each = Math.ceil(secs / (state.limits.seconds || 5));
@@ -282,16 +270,6 @@ function pickedSize(id = engine, preferred = pictureSize) {
   if (!list.length) return "";
   if (list.includes(preferred)) return preferred;
   return list.includes("768p") ? "768p" : list.includes("720p") ? "720p" : list[0];
-}
-function sizeRow(onPick) {
-  const list = sizeList();
-  if (list.length < 2) return null;
-  pictureSize = pickedSize();
-  return el("fieldset", { className: "seg lengths" }, el("legend", { className: "sr", textContent: "分辨率" }), ...list.map((s) => {
-    const radio = el("input", { type: "radio", name: "resolution", value: s, checked: s === pictureSize });
-    radio.addEventListener("change", () => { pictureSize = s; onPick(); });
-    return el("label", {}, radio, s);
-  }));
 }
 function appendSize(form) {
   const s = pickedSize();
@@ -385,20 +363,6 @@ function routeNotice(node, lost) {
   }
 }
 
-function engineOptions(onPick) {
-  syncEngine();
-  const list = channelList();
-  if (engine !== null && list.length < 2) return [];
-  const options = list.map((c) => ({
-    id: c.id, name: list.some((other) => other.id !== c.id && other.name === c.name) && c.model ? c.name + " · " + c.model : c.name
-  }));
-  return options.map((c) => {
-    const radio = el("input", { type: "radio", name: "engine", value: c.id, checked: c.id === engine });
-    radio.addEventListener("change", () => { engine = c.id; enginePicked = true; onPick(); });
-    return el("label", { className: "tier", title: c.name }, radio, el("strong", { textContent: c.name }));
-  });
-}
-
 function appendEngine(form, id = engine) {
   if (!validEngine(id)) throw new Error("请先选择可用的出片方式。");
   form.append("channel", id);
@@ -455,27 +419,6 @@ async function refsOf(job) {      // 取回那条作品用过的参考图，再�
 }
 
 // ---------- 创作页和画布共用的生成设置 ----------
-
-function drawOptions(duration, sizes, onPick) {
-  secs = canDo(secs);
-  const key = lengths().join();
-  if (duration.dataset.ids !== key) {
-    duration.dataset.ids = key;
-    duration.replaceChildren(lengthRow(onPick));
-  }
-  duration.querySelectorAll("input").forEach((r) => { r.checked = +r.value === secs; });
-  const pick = duration.querySelector("select");
-  if (pick) pick.value = String(secs);
-
-  const list = sizeList();
-  sizes.hidden = list.length < 2;
-  if (sizes.dataset.ids !== list.join()) {
-    sizes.dataset.ids = list.join();
-    sizes.replaceChildren();
-    if (!sizes.hidden) sizes.append(el("strong", {}, "分辨率"), sizeRow(onPick));
-  }
-  sizes.querySelectorAll("input").forEach((r) => { r.checked = r.value === pickedSize(); });
-}
 
 const modeNotes = { standard: "画面大", fast: "画面小，先看效果" };
 

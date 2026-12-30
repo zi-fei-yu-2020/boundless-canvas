@@ -77,10 +77,8 @@ def plan(board, profiles, key, operation):
     if not shot or operation not in ("image", "video"):
         raise Fail(400, "请先选择分镜和生成方式。")
     video = operation == "video"
-    if video and not shot["image"]:
-        raise Fail(400, "生成视频前请先采用一张首帧。")
     cards = {c["id"]: c for c in board["cards"]}
-    source = cards[shot["image"]] if video else {"type": "generate"}
+    source = cards[shot["image"]] if video and shot["image"] else {"type": "generate"}
     # 虚拟节点仅用于复用输入解析，不把首帧上已执行过的旧连线再次传入。
     node = {**source, "id": "@shot", "config": shot["config"]}
     preview = {**board, "cards": [*cards.values(), node], "links": [[i, "@shot"] for i in shot["inputs"]]}
@@ -90,6 +88,8 @@ def plan(board, profiles, key, operation):
     parts = [label + " " + shot[field].strip() for field, label in labels if shot[field].strip()]
     parts.append(shot[operation + "Prompt"].strip())
     result = board_graph.plan(preview, profiles, "@shot", operation, "\n".join(parts).strip())
+    if video and not source.get("asset") and result["sources"]:
+        source = {"asset": result["sources"].pop(0)}
     result.update(shot=key, node=shot["image"] if video else None, seconds=shot["seconds"],
                   first=source.get("asset"), operation=operation)
     return result

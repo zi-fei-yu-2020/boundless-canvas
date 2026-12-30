@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/board.css">
 <script src="/static/js/common.js" defer></script>
+<script src="/static/js/video-inputs.js" defer></script>
+<link rel="stylesheet" href="/static/css/video-inputs.css">
 <link rel="stylesheet" href="/static/css/creative-tools.css">
 <script src="/static/js/creative-tools.js" defer></script>
 <link rel="stylesheet" href="/static/css/board-flow.css">
@@ -125,7 +127,7 @@
     </div>
   </div>
   <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple tabindex="-1" aria-label="选择图片" hidden>
-  <input type="file" id="refs" accept="image/jpeg,image/png,image/webp" multiple tabindex="-1" aria-label="选择参考图" hidden>
+  <input type="file" id="refs" accept="image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/wav,audio/mp4,.m4a" multiple tabindex="-1" aria-label="选择视频素材" hidden>
 
   <aside class="works-box" id="works" aria-label="做过的作品" hidden>
     <header><h2>做过的作品</h2><p>点一下放进画布</p><button type="button" id="works-close" aria-label="收起作品" title="收起（Esc）"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button></header>

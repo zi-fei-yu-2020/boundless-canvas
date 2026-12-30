@@ -120,7 +120,8 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         for (const m of items) {
           const title = m.name || m.model || label;
           const duplicate = items.some((other) => other.id !== m.id && (other.name || other.model) === title);
-          const detail = duplicate ? [titleOf(m), protocols[kind][m.protocol]].filter(Boolean).join(" · ") : title;
+          const route = kind === "video" && channelList().find(c => c.id === m.id);
+          const detail = [duplicate ? titleOf(m) : title, route && videoFeatures(route)].filter(Boolean).join(" · ");
           section.append(option(m.id, source + " / " + detail));
         }
         select.append(section);
@@ -173,7 +174,8 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
           tools.append(edit, remove);
         }
         const extra = [];
-        const facts = [item.automatic ? "自动适配" : protocols[item.category]?.[item.protocol], item.price && modelFee(item)];
+        const route = item.category === "video" ? channelList().find(c => c.id === item.id) : null;
+        const facts = [route ? videoFeatures(route) : item.automatic && "自动适配", item.price && modelFee(item)];
         if (site) {
           const toggle = el("input", { type: "checkbox", role: "switch", checked: item.enabled,
             ariaLabel: "启用 " + titleOf(item) });
@@ -473,7 +475,7 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     let note = matches.length > 100 ? "匹配 " + matches.length + " 个，显示前 100 个，可继续搜索。" :
       matches.length ? "可选 " + matches.length + " 个模型，也可手动输入完整 ID。" : "目录中未匹配，可手动输入完整 ID。";
     if (choice && !choice.category && !activeKind()) note = "模型未标明用途，请选择文字、图片或视频。";
-    if (/^minimax-h3-(std|turbo)$/i.test(value) && choice?.protocol === "media-task") note = "生成时，服务商将通过本站的临时 HTTPS 链接读取首帧。";
+    if (/^minimax-h3-(std|turbo)$/i.test(value) && choice?.protocol === "media-task") note = "添加素材后，服务商会通过临时链接读取本次使用的素材。";
     $("catalog-note").textContent = catalogMessage || note;
   }
   function modelBody() {

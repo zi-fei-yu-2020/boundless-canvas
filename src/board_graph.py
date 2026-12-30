@@ -71,8 +71,6 @@ def plan(board, profiles, target, operation, draft):
     node = cards.get(target) if isinstance(target, str) else None
     if not node or node["type"] not in TARGETS or operation not in ("image", "video"):
         raise Fail(400, "请选择图片或生图节点。")
-    if operation == "video" and node["type"] != "image":
-        raise Fail(400, "需要一张图片作为首帧。")
     if not isinstance(draft, str) or len(draft) > 5000:
         raise Fail(400, "请检查节点提示词。")
     settings = {**board.get("settings", {}), **node.get("config", {})}
@@ -100,7 +98,7 @@ def plan(board, profiles, target, operation, draft):
     if len(prompt) > 5000:
         raise Fail(400, "合并后超过 5000 字，请精简节点或项目设定。")
     sources = list(dict.fromkeys(refs))
-    if operation == "video":
+    if operation == "video" and node["type"] == "image":
         sources = [aid for aid in sources if aid != node["asset"]]
     return {"prompt": prompt, "sources": sources, "nodes": ids, "revision": board["rev"],
             "model": settings.get(operation + "Model", ""), "node": target, "board": board["id"]}

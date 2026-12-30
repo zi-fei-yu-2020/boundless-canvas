@@ -9,6 +9,7 @@ import channels
 import media
 import providers
 import usage
+import video_protocols as video
 from basics import Fail
 from boards import MAX_CARDS
 from screenplay import check, digest
@@ -136,7 +137,7 @@ class Batches:
             currency, estimate = usage.quote(row, s["seconds"] if op == "video" else 1)
             return dict(id=ident, revision=row.get("revision", ""), name=row.get("name") or "我的接口",
                         currency=currency, price=row.get("price", ""),
-                        max_refs=row.get("max_refs", media.REFS_MAX),
+                        **(video.options(row) if op == "video" else {"max_refs": row.get("max_refs", media.REFS_MAX)}),
                         reference=[min(prices), max(prices)] if prices else None,
                         model=row.get("model", ""), protocol=row.get("protocol", ""), cost=estimate,
                         payer="个人接口" if personal else "共享接口",
@@ -147,8 +148,6 @@ class Batches:
         base = dict(shot=sid, number=index + 1, name=s["name"], seconds=s["seconds"])
         if op != "text" and (s[op] or s[op + "s"]):
             return dict(base, status="skip", reason="已有采用版或候选")
-        if op == "video" and not tail and not s["image"]:
-            return dict(base, status="skip", reason="未采用首帧")
         if tail:
             check(index and op == "video" and not s["image"], "衔接需要上一镜，且当前镜头尚未采用首帧。")
             prev = b["shots"][index - 1]
@@ -158,6 +157,8 @@ class Batches:
                  "shots": [{**t, "image": "@tail"} if t is s else t for t in b["shots"]]}
         model = self.model(user, b, s, op, fallback)
         plan = board_shots.plan(b, self.boards.profiles, sid, "image" if op == "text" else op)
+        if op == "video" and not plan["first"] and not model["inputs"]["text"]:
+            return dict(base, status="skip", reason="当前模型需要首帧")
         if op == "text":
             plan["sources"] = []
             base["original"] = s["imagePrompt"]
@@ -165,6 +166,9 @@ class Batches:
             raise Fail(400, "请先填写动作或提示词。")
         limit = model.get("max_refs", media.REFS_MAX) if op == "video" else providers.image_limit(model)
         check(len(plan["sources"]) <= limit, "参考图数量超过模型支持范围。")
+        if op == "video":
+            count = int(bool(plan["first"])) + len(plan["sources"])
+            base["mode"] = video.plan_inputs(model["inputs"], count, seconds=s["seconds"])
         return dict(base, model=model, prompt=plan["prompt"], sources=plan["sources"], first=plan["first"],
                     status="waiting" if tail and not base["upstream"] else "pending")
 
@@ -379,6 +383,7 @@ class Batches:
         op, sent = batch["operation"], False
         try:
             if op == "video":
+                params["mode"] = item.get("mode", "")
                 first = item["first"]
                 if item.get("upstream"):
                     job = self.studio.jobs.get(item["upstream"])
@@ -441,7 +446,7 @@ class Batches:
                     check(len(item["text"]) <= 5000, "建议超过 5000 字，请精简。")
                     s["imagePrompt"] = item["text"]
                     continue
-                source = next((c["id"] for c in cards if op == "video" and c.get("asset") == item["first"]), None)
+                source = next((c["id"] for c in cards if op == "video" and item["first"] and c.get("asset") == item["first"]), None)
                 if item.get("tail"):
                     source = secrets.token_hex(6)
                     cards.append(dict(id=source, type="image", asset=item["tail"], x=x, y=n*340))

@@ -390,8 +390,7 @@ class Channels:
     def _copy(self, row, hide):
         out = {k: row.get(k) for k in ("id", "name", "base_url", "model", "auth", "enabled", "typical_s")}
         out["kind"] = kind_of(row)
-        if out["kind"] in video.NATIVE:
-            out["max_refs"] = 0
+        out.update(video.options(row))
         out["auth"] = out["auth"] or "bearer"
         out["enabled"] = bool(out["enabled"])
         out["typical_s"] = out["typical_s"] or 180
@@ -864,9 +863,7 @@ def _order(row, spec, http):
     """提交，返回对方的答复。只提交一次：断线时说不准对方收到没有，自动重试可能扣两次。"""
     kind = kind_of(row)
     if kind in video.NATIVE:
-        if spec.get("refs"):
-            raise Rejected("当前协议只接受一张首帧，请移除额外参考图。")
-        if video.needs_public_frame(row) and not spec.get("frame_url"):
+        if video.needs_public_frame(row) and spec.get("image") and not spec.get("frame_url"):
             raise Rejected("这个模型需要公网 HTTPS 首帧地址，请配置 CANVAS_PUBLIC_URL 或使用 MiniMax-H3。")
         url, body = video.generate(root(row), row, spec)
     else:
@@ -924,6 +921,9 @@ def run(row, spec, out, on_step, on_phase, http):
         detail = e.user_message
         if key:
             detail = detail.replace(key, masked(key))
+        for key in ("image_urls", "video_urls", "audio_urls"):
+            for url in spec.get(key, []):
+                detail = detail.replace(url, "[素材链接]")
         if spec.get("frame_url"):
             detail = detail.replace(spec["frame_url"], "[首帧链接]")
         if detail != e.user_message:

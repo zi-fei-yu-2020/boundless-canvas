@@ -7,7 +7,8 @@ from PIL import Image, ImageOps
 from basics import Fail
 
 FPS = 24                    # 拼接导出用的帧率
-REFS_MAX = 8                # 一条视频最多带几张参考图
+REFS_MAX = 8                # 旧网关默认上限，另有一张底图
+VIDEO_IMAGES_MAX = 14       # 单个视频请求最多接收的图片总数，各接口再收紧
 IMAGE_MAX_BYTES = 15 * 2**20
 IMAGE_MAX_PIXELS = 40_000_000
 IMAGE_MIN_SIDE = 128
@@ -103,3 +104,40 @@ def audio_peak(path):
             for f in resampler.resample(frame):
                 peak = max(peak, float(np.abs(f.to_ndarray()).max(initial=0)))
         return peak
+
+
+def check_reference(data, kind):
+    """只读限定容器的本地字节，不按用户提交的文件名或播放列表加载。"""
+    import av
+    if data[4:8] == b"ftyp":
+        fmt, ext = "mov", "mp4" if kind == "video" else "m4a"
+    elif kind == "audio" and data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        fmt = ext = "wav"
+    elif kind == "audio" and (data[:3] == b"ID3" or data[:1] == b"\xff"):
+        fmt = ext = "mp3"
+    else:
+        raise Fail(400, "视频请用 MP4，音频请用 MP3、M4A 或 WAV。")
+    try:
+        with av.open(io.BytesIO(data), format=fmt, options={"protocol_whitelist": "pipe"}) as box:
+            streams = box.streams.video if kind == "video" else box.streams.audio
+            if not streams or (kind == "audio" and fmt == "mov" and box.streams.video):
+                raise ValueError
+            if not next((p.size for p in box.demux(streams[0]) if p.size), None):
+                raise ValueError
+    except (OSError, ValueError, EOFError):
+        raise Fail(400, "素材无法读取，请检查文件类型和内容。") from None
+    return ext
+
+
+def poster(path, dest):
+    """无首帧任务用成片的第一帧做作品封面。预览失败仍保留可下载的视频。"""
+    try:
+        import av
+        with av.open(str(path)) as box:
+            frame = next(box.decode(video=0)).to_image()
+            size = frame.size
+            frame.thumbnail((800, 800))
+            frame.save(dest, "JPEG", quality=88)
+            return size
+    except (ImportError, OSError, StopIteration, ValueError, EOFError, IndexError):
+        return None

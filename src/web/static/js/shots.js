@@ -246,7 +246,7 @@ const Shots = (() => {
       const name = kind + "Model", rows = modelRows(kind);
       const origin = board.settings[name] ? "项目" : "默认配置";
       const picker = el("select", { id: "sh-" + name }, opt("", origin + " · " + modelName(rows.find((m) => m.id === fallback(kind)))),
-        ...rows.map((m) => opt(m.id, modelName(m))));
+        ...rows.map((m) => opt(m.id, kind === "video" ? VideoInputs.label(m) : modelName(m))));
       if (s.config[name] && !rows.some((m) => m.id === s.config[name])) picker.append(opt(s.config[name], "已停用，请重新选择"));
       picker.value = s.config[name] || "";
       picker.onchange = () => change(() => { if (picker.value) s.config[name] = picker.value; else delete s.config[name]; });
@@ -301,8 +301,8 @@ const Shots = (() => {
       return;
     }
     if (!selected) {
-      visual.append(el("div", { className: "sh-placeholder" }, el("h2", {}, "选择首帧或生成候选图"),
-        el("p", {}, "从画布、上一镜或本机选图，也可以先填写镜头设定。")));
+      visual.append(el("div", { className: "sh-placeholder" }, el("h2", {}, "写下镜头内容或添加首帧"),
+        el("p", {}, "使用支持文生视频的模型时，可以直接预览生视频。")));
     } else {
       const c = card(selected);
       const image = c.type === "image";
@@ -440,7 +440,6 @@ const Shots = (() => {
     const s = shot(), image = operation === "image";
     if (!s) return;
     if (board.cards.length >= 200) throw new Error("请先移除不用的画布节点。");
-    if (!image && !s.image) throw new Error("请先采用一张首帧。");
     await flush();
     const request = { rev: board.rev, shot: s.id, operation };
     const path = root();
@@ -448,17 +447,38 @@ const Shots = (() => {
     if (s !== shot() || board.rev !== plan.revision || dirty || saving) throw new Error("分镜已变化，请重新预览。");
     const id = plan.model || fallback(operation);
     const model = modelRows(operation).find((m) => m.id === id);
-    const max = image ? model?.max_refs ?? 0 : videoRefLimit(id);
+    const max = model?.max_refs ?? 0;
+    const n = VideoInputs.counts(!!plan.first, [], plan.sources.length);
+    let use = VideoInputs.mode(n, "", model);
+    const toggle = el("div", { className: "frame-choice", hidden: true });
+    const warn = el("div", { className: "input-warning", hidden: true });
+    const ratio = el("select", { className: "film-ratio", ariaLabel: "画幅比例", hidden: true });
+    const update = choice => {
+      use = choice;
+      VideoInputs.toggle(toggle, n, use, update, model);
+      const labels = refs.querySelectorAll("figcaption");
+      labels.forEach((v, i) => { v.textContent = use === "reference" ? "参考图 " + (i + 1) :
+        i || use === "last" ? "尾帧" : "首帧"; });
+      VideoInputs.ratioPicker(ratio, model, use, ratio.value, () => {});
+    };
     const origin = s.config[operation + "Model"] ? "分镜" : board.settings[operation + "Model"] ? "项目" : "默认配置";
     const refs = el("div", { className: "flow-refs" });
     if (plan.first) refs.append(el("figure", {}, el("img", { src: "/api/assets/" + plan.first, alt: "首帧" }), el("figcaption", {}, "首帧")));
     plan.sources.forEach((aid, i) => refs.append(el("figure", {}, el("img", { src: "/api/assets/" + aid, alt: "" }),
       el("figcaption", {}, "参考图 " + (i + 1)))));
+    if (!image) update(use);
     const wrongDuration = !image && model && (model.kind !== "simple"
       ? s.seconds < (model.min_s || 1) || s.seconds > (model.max_s || 30)
       : ![5, 10].includes(s.seconds));
     const error = !model ? "请先选择有效的模型。" : wrongDuration ? "当前视频模型不支持该时长，请调整镜头时长。" : !plan.prompt ? "请补充画面或动作描述。" :
+      !image ? VideoInputs.problem(model, n, use, "", s.seconds) :
       plan.sources.length > max ? "参考图数量超过当前模型上限 " + max + " 张。" : "";
+    if (!image && error && plan.prompt) VideoInputs.suggest(warn, error, n, use, async m => {
+      if (s !== shot() || board.rev !== request.rev) return toast("分镜已变化，请重新预览。");
+      dialog.close();
+      change(() => { s.config.videoModel = m.id; });
+      try { await review("video"); } catch (e) { toast(e.message); }
+    }, s.seconds);
     const confirm = action(image ? "生成一张图片" : "生成 " + s.seconds + " 秒视频", async () => {
       if (s !== shot() || board.rev !== request.rev || dirty || saving || blocked) throw new Error("分镜已变化，请重新预览。");
       const live = modelRows(operation).find((m) => m.id === id);
@@ -471,7 +491,7 @@ const Shots = (() => {
       const text = confirm.textContent;
       confirm.textContent = "正在提交…";
       try {
-        const response = await send(path + "/shot-video", { ...request, id, revision: model.revision || "" });
+        const response = await send(path + "/shot-video", { ...request, id, mode: use, ratio: ratio.value, revision: model.revision || "" });
         append(s, { type: "video", id: newId(), job: response.id, from: s.image, x: 0, y: 0 });
         dialog.close();
         await save();
@@ -483,7 +503,10 @@ const Shots = (() => {
     confirm.disabled = !!error;
     modal("分镜 " + number(index()) + (image ? " · 生图预览" : " · 视频预览"),
       el("strong", {}, [origin, modelName(model), model && modelFee({ ...model, category: operation })].filter(Boolean).join(" · ")), el("p", { id: "sh-composed", textContent: plan.prompt }), refs,
-      muted(error || "确认后把以上内容发给所选模型。" + payNote({ ...model, category: operation }) + "。"), confirm);
+      ...(!image ? [toggle, ratio, warn] : []),
+      muted(error ? (warn.hidden ? error : "") :
+        (!image && model.inputs?.provisional && use !== "first" ? "供应商尚未确认此用法。": "") +
+        "确认后把以上内容发给所选模型。" + payNote({ ...model, category: operation }) + "。"), confirm);
   }
   $("sh-image").onclick = guarded(() => review("image"));
   $("sh-video").onclick = guarded(() => review("video"));

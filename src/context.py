@@ -113,18 +113,22 @@ class Context:
         return {"users": self.studio.user_list(), "registration": self.friends.registration,
                 "default_daily": self.config.default_daily}
 
-    async def read_form(self, request, allowed, refs=0):
+    async def read_form(self, request, allowed, refs=0, *, audiovisual=False):
         """收表单：限大小、限字段。返回 (文字字段, 图片内容)；允许参考图时再多返回一个列表。"""
         too_big = f"图片太大了，请控制在 {media.IMAGE_MAX_BYTES >> 20} MB 以内。"
-        body = capped(request, media.IMAGE_MAX_BYTES * (2 if refs else 1) + 65536, too_big)
+        if audiovisual:
+            body = capped(request, media.IMAGE_MAX_BYTES * 2 + 65536, "一次提交的素材请控制在 30 MB 以内。")
+        else:
+            body = capped(request, media.IMAGE_MAX_BYTES * (2 if refs else 1) + 65536, too_big)
         try:
-            form = await body.form(max_files=1 + refs, max_fields=8, max_part_size=32768)     # 5000 字都是表情也放得下
+            form = await body.form(max_files=1 + refs + (6 if audiovisual else 0), max_fields=max(8, len(allowed)), max_part_size=32768)     # 5000 字都是表情也放得下
         except HTTPException:
             raise Fail(400, "提交的内容不完整，请重试。") from None
         try:
-            if set(form) - allowed - {"image"} - ({"ref"} if refs else set()):
+            files = {"image"} | ({"ref"} if refs else set()) | ({"video", "audio"} if audiovisual else set())
+            if set(form) - allowed - files or (audiovisual and len(form.getlist("image")) > 1):
                 raise Fail(400, "提交了不支持的选项。")
-            text = {k: form[k] for k in form if k not in ("image", "ref")}
+            text = {k: form[k] for k in form if k not in files}
             if not all(isinstance(v, str) for v in text.values()):
                 raise Fail(400, "提交的内容不正确。")
             image = form.get("image")
@@ -132,6 +136,16 @@ class Context:
             more = form.getlist("ref")
             if any(isinstance(r, str) for r in more):
                 raise Fail(400, "提交的内容不正确。")
+            if audiovisual:
+                if isinstance(form.get("image"), str):
+                    raise Fail(400, "请重新选择图片文件。")
+                clips, sounds = form.getlist("video"), form.getlist("audio")
+                if len(clips) > 3 or len(sounds) > 3 or any(isinstance(v, str) for v in clips + sounds):
+                    raise Fail(400, "视频与音频各可添加最多 3 个文件。")
+                if len(image or b"") + sum(v.size or 0 for v in more) > media.IMAGE_MAX_BYTES * 2:
+                    raise Fail(413, "图片合计不能超过 30 MB。")
+                return (text, image, [await v.read() for v in more], [await v.read() for v in clips],
+                        [await v.read() for v in sounds])
             return (text, image, [await r.read() for r in more]) if refs else (text, image)
         finally:
             await form.close()

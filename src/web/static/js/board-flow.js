@@ -304,6 +304,10 @@ const BoardFlow = (() => {
       const tools = el("div", { className: "ct-line" });
       if (Creative.available()) tools.append(button("提示词助手", () => Creative.open(text, { preferred: value(c, "textModel") }), "", "quiet"));
       tools.append(button("节点设置", () => settings(c), "", "quiet"));
+      if (c.type === "text") tools.append(button("生成视频", () => {
+        drafts.set(c.id, text.value);
+        choose([c.id], true);
+      }, "film", "calm key"));
       panel.append(tools);
       if (c.type === "generate") {
         panel.append(note("图片模型 · " + origin(c, "imageModel") + " · " + modelName(c, "image")),
@@ -346,7 +350,7 @@ const BoardFlow = (() => {
       const list = models(kind);
       const current = c && board.settings[key] || personal(kind);
       const pick = el("select", { id: "flow-" + key }, option("", inherited + " · " + format(list.find((m) => m.id === current))),
-        ...list.map((m) => option(m.id, format(m))));
+        ...list.map((m) => option(m.id, kind === "video" ? VideoInputs.label(m) : format(m))));
       if (initial[key] && !list.some((m) => m.id === initial[key])) pick.append(option(initial[key], "原选择已停用，请更换"));
       pick.value = initial[key] || "";
       controls[key] = pick;
@@ -475,17 +479,39 @@ const BoardFlow = (() => {
     const row = models(operation).find((m) => m.id === id);
     const extras = image ? [] : [...(cardRefs.get(c.id) || [])];
     const videoOnly = image && cardRefs.get(c.id)?.length;
-    const max = image ? row?.max_refs ?? 0 : videoRefLimit(id);
+    const max = row?.max_refs ?? 0;
     const thumbnails = el("div", { className: "flow-refs" });
     const urls = plan.sources.map((aid) => "/api/assets/" + aid);
+    const n = VideoInputs.counts(true, extras, urls.length);
+    let use = VideoInputs.mode(n, cardModes.get(c.id), row);
+    const toggle = el("div", { className: "frame-choice", hidden: true });
+    const warning = el("div", { className: "input-warning", hidden: true });
     for (const [i, url] of [...urls, ...extras.map((r) => r.url)].entries()) {
+      const kind = extras[i - urls.length]?.kind || "image";
+      if (kind !== "image") {
+        thumbnails.append(el("span", { textContent: kind === "audio" ? "音频参考" : "视频参考" }));
+        continue;
+      }
       thumbnails.append(el("figure", {}, el("img", { src: url, alt: "参考图 " + (i + 1) }),
         el("figcaption", {}, "参考 " + (i + 1))));
     }
     if (!image) thumbnails.prepend(el("figure", {}, el("img", { src: picture(c), alt: "首帧" }), el("figcaption", {}, "首帧")));
+    const update = v => {
+      use = v;
+      VideoInputs.toggle(toggle, n, v, update, row);
+      thumbnails.querySelectorAll("figcaption").forEach((b, i) => {
+        b.textContent = v === "reference" ? "参考图 " + (i + 1) : i || v === "last" ? "尾帧" : "首帧";
+      });
+    };
+    if (!image) update(use);
     const error = !row ? "没有可用模型，请在节点设置或我的配置中选择。" :
       !plan.prompt ? "请先填写提示词或连接文本。" :
+      !image ? VideoInputs.problem(row, n, use, cardRatios.get(c.id), secs, pickedSize()) :
       urls.length + extras.length > max ? "参考图超出上限，当前最多 " + max + " 张。请调整输入或更换模型。" : "";
+    if (!image && error && plan.prompt) VideoInputs.suggest(warning, error, n, use, m => {
+      modal.close(); engine = m.id; enginePicked = true; dockEstimate(c);
+      guard(review)(c, operation, draft, count);
+    }, secs, cardRatios.get(c.id));
     const doing = image ? "生成一张图片" : `生成 ${count} 条 ${secs} 秒视频`;
     const commit = action(doing, async () => {
       const check = () => {
@@ -513,7 +539,7 @@ const BoardFlow = (() => {
             finally { URL.revokeObjectURL(tmp); }
           }
           check();
-          await generate(c, plan.prompt, count, { files, draft, accepted: () => modal.close() });
+          await generate(c, plan.prompt, count, { files, draft, mode: use, accepted: () => modal.close() });
         }
       } finally { commit.textContent = doing; }
     }, "main");
@@ -522,11 +548,11 @@ const BoardFlow = (() => {
     const source = !image && id !== (plan.model || personal("video")) ? "本次选择" : origin(c, operation + "Model");
     const heading = el("strong", {}, [source, format(row), row && modelFee({ ...row, category: operation })].filter(Boolean).join(" · "));
     const pay =
-      "确认后把" + (thumbnails.childElementCount ? "文字和上方图片" : "文字") + "发给所选模型。" + (row ? payNote({ ...row, category: operation }) + "。" : "");
+      "确认后把" + (thumbnails.childElementCount ? "文字和上方素材" : "文字") + "发给所选模型。" + (row ? payNote({ ...row, category: operation }) + "。" : "");
     open(image ? "确认生图输入" : "确认视频输入", heading,
       el("p", { id: "flow-composed", textContent: plan.prompt }), thumbnails,
-      ...(videoOnly ? [note("视频面板临时上传的参考图仅用于视频。生图请使用画布连线添加参考图。")] : []),
-      ...(error ? [el("p", { className: "flow-bad", textContent: error })] : [note(pay)]), commit);
+      ...(videoOnly ? [note("视频面板临时上传的素材仅用于视频。生图请使用画布连线添加参考图。")] : []),
+      toggle, warning, ...(error ? (warning.hidden ? [el("p", { className: "flow-bad", textContent: error })] : []) : [note(pay)]), commit);
   }
   return { badge, tick, snapshot, reset, arrange, special, group, duplicate, menu, profile, face, ports, edges, dock,
     inputs, engineFor, pinnedEngine, settings, hasContext, review, upscale, value };

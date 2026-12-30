@@ -4,13 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="放一张图，写一句话，得到一段带声音的视频。">
+<meta name="description" content="用文字和素材创作图片与视频。">
 <title>无界画布</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/font/font.css">
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <script src="/static/js/common.js" defer></script>
+<script src="/static/js/video-inputs.js" defer></script>
+<link rel="stylesheet" href="/static/css/video-inputs.css">
 <link rel="stylesheet" href="/static/css/creative-tools.css">
 <script src="/static/js/creative-tools.js" defer></script>
 <link rel="stylesheet" href="/static/css/pictures.css">
@@ -36,26 +38,33 @@
       <button type="button" aria-pressed="true">视频</button>
       <button type="button" id="to-pictures" aria-pressed="false">图片</button>
     </div>
-    <div class="photo" id="photo">
-      <button type="button" class="slot" id="slot">
-        <span class="shot" id="shot"></span>
-        <span class="put"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#image"/></svg><strong>放一张图</strong><span>点这里选，或者拖进来、直接粘贴</span></span>
-        <span class="swap">换一张</span>
-      </button>
-      <button type="button" class="drop" id="drop" aria-label="不用这张图" title="不用这张图" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button>
+    <div id="engine-box" hidden><select id="engines" class="video-select" aria-label="视频模型"></select></div>
+    <div class="film-inputs">
+      <div class="photo" id="photo">
+        <button type="button" class="slot" id="slot">
+          <span class="shot" id="shot"></span>
+          <span class="put"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#image"/></svg><strong>添加素材</strong><span>图片、视频或音频 · 可拖入或粘贴</span></span>
+          <span class="swap">换图</span>
+        </button>
+        <span class="film-role" id="first-role" hidden></span>
+        <button type="button" class="drop" id="drop" aria-label="移除图片" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button>
+      </div>
+      <div class="refs" id="refs" role="group" aria-label="已添加的素材" hidden>
+        <div class="row" id="ref-row"></div>
+        <button type="button" class="more-refs" id="ref-add" aria-label="继续添加素材">＋ 添加素材</button>
+      </div>
     </div>
-    <input type="file" id="file" accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-label="选择图片" hidden>
-    <p class="fact" id="crop" aria-live="polite">支持 JPG、PNG、WebP，横图、竖图、方图都行</p>
-    <div class="refs" id="refs" role="group" aria-label="参考图">
-      <div class="row" id="ref-row"></div>
-      <button type="button" class="more-refs" id="ref-add"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#image"/></svg><span><strong>加参考图</strong><span>人物三视图、衣服、道具，转身也不走样</span></span></button>
-      <p class="fact" id="ref-note" aria-live="polite" hidden></p>
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/wav,audio/mp4,.m4a" multiple aria-label="选择素材" hidden>
+    <input type="file" id="ref-file" accept="image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/wav,audio/mp4,.m4a" multiple aria-label="继续选择素材" hidden>
+    <div class="film-caption">
+      <p class="fact" id="crop" aria-live="polite"></p>
+      <div id="frame-choice" class="frame-choice" role="group" aria-label="图片用途" hidden></div>
     </div>
-    <input type="file" id="ref-file" accept="image/jpeg,image/png,image/webp" multiple tabindex="-1" aria-label="选择参考图" hidden>
-
+    <div class="input-warning" id="video-warning" role="status" hidden></div>
+    <p class="fact" id="ref-note" hidden></p>
     <div class="ask">
       <label class="sr" for="prompt">想让它怎么动</label>
-      <textarea id="prompt" rows="4" placeholder="想让它怎么动？写清动作、镜头和声音，例如：慢慢转头看向镜头，镜头轻轻推近，能听到雨声。"></textarea>
+      <textarea id="prompt" rows="4" placeholder="描述你想要的画面、动作和声音……"></textarea>
       <div class="ideas" id="ideas" role="group" aria-label="一键填入一句要求"></div>
     </div>
 
@@ -66,11 +75,11 @@
       <button id="clear-video" type="button" class="clear-draft" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eraser"/></svg>清空</button>
     </div>
 
-    <div class="quality by" id="engine-box" hidden>
-      <fieldset class="tiers engines" id="engines"><legend class="sr">用哪边生成</legend></fieldset>
+    <div class="film-options">
+      <select id="video-ratio" aria-label="画幅比例" hidden></select>
+      <select id="sizes" aria-label="分辨率" hidden></select>
+      <select id="lengths" aria-label="视频时长"></select>
     </div>
-    <div class="setting"><strong>视频时长</strong><div id="lengths"></div></div>
-    <div class="setting" id="sizes" hidden></div>
     <section class="modes" id="modes" hidden></section>
 
     <div class="send">
@@ -121,8 +130,8 @@
 
     <section class="guide" id="guide" aria-labelledby="guide-title" hidden>
       <header class="hello" id="hello">
-        <h1 id="guide-title">放一张图，它就动起来</h1>
-        <p>写一句想让它怎么动，得到一段带声音的视频。做好的都会留在这里。</p>
+        <h1 id="guide-title">从一句话开始创作</h1>
+        <p>试试下面的画面，也可以添加自己的素材。做好的作品会留在这里。</p>
       </header>
       <h2 class="more" id="more">换一张图试试</h2>
       <div class="examples" id="examples">

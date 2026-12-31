@@ -31,6 +31,7 @@ function draw() {
   $("account-note").textContent = state.me.admin ? "管理员的密码在服务器的 config.json 里修改。" :
     "忘记密码请联系管理员重置，重置会清除你保存的个人接口。";
   $("personal-directory").hidden = !personal;
+  $("banner").hidden = !personal;
   directory.draw();
   const permissions = personal ? "" : "管理员已关闭个人配置，仅可使用授权的共享模型。";
   const available = state.shared_channels;

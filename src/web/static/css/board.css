@@ -148,14 +148,17 @@
 .demo b { position: absolute; right: 8px; top: 8px; padding: 1px 9px; border-radius: 99px; background: var(--pine); color: var(--on-pine); font-size: var(--t-xs); font-weight: 600; }
 .demo figcaption { margin-top: 6px; color: var(--soft); font-size: var(--t-xs); white-space: nowrap; }
 .demo .source figcaption { margin-top: 14px; }
+@container (max-width: 660px) {
+  .demo figcaption { font-size: 12px; }
+  .demo b { top: 4px; right: 4px; padding: 1px 5px; font-size: 11px; }
+}
 
 /* 例子里的几个画面，都是同一张图取不同的位置 */
 .shot { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-s); background: var(--well); }
 .shot img { object-fit: cover; }
-.v1 img { object-position: 0 72%; transform: scale(2.300); transform-origin: 100% 52%; }
-.v2 img { object-position: 0 0; transform: scale(2.100); transform-origin: 41% 6%; }
-.v3 img { object-position: 0 60%; transform: scale(1.900); transform-origin: 34% 52%; }
-.v4 img { object-position: 0 0; transform: scale(2.200); transform-origin: 6% 16%; }
+.v1 img { transform: scale(2.15); transform-origin: 45% 46%; }
+.v2 img { transform: scale(1.7); transform-origin: 96% 28%; }
+.v4 img { transform: scale(2.6); transform-origin: 26% 96%; }
 
 /* ---------- 工具：左边加素材，中间是选中后的操作，右边整理和查看 ---------- */
 

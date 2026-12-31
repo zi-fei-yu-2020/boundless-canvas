@@ -653,7 +653,7 @@ function refStrip(c) {
 function dockWrite(dock, c) {
   dock.classList.add("write");
   const ask = el("textarea", { id: "ask", rows: 3, value: drafts.get(c.id) ?? (c.type === "text" ? c.text : ""),
-    placeholder: "想让它怎么动？写清动作、镜头和声音，例如：火车慢慢开过来，镜头跟着走，能听到汽笛声。" });
+    placeholder: "想让画面怎么动？比如，风吹起女孩的发丝，镜头慢慢推近，白猫轻轻叫了一声。" });
   ask.setAttribute("aria-label", "想让它怎么动");
   const much = el("p", { className: "tally", hidden: true });
   ask.addEventListener("input", () => {

@@ -7,7 +7,20 @@ h1 { margin-right: auto; font-size: clamp(30px, 3vw, 38px); letter-spacing: -.04
 h2 { font-size: 21px; }
 .columns { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 24px; align-items: start; }
 .routes, .suppliers { overflow: hidden; background: var(--panel); border-radius: var(--r-l); box-shadow: var(--shade-s); }
-.routes { position: sticky; top: 80px; }
+.config-sidebar { min-width: 0; display: grid; gap: 18px; position: sticky; top: 80px; }
+.fastai-banner { display: block; color: var(--ink); background: var(--panel); text-decoration: none; border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shade-s); }
+.fastai-art { height: auto; aspect-ratio: 2 / 1; object-fit: cover; object-position: center 63%; }
+.fastai-caption { display: flex; align-items: center; gap: 10px; padding: 16px; }
+.fastai-caption img { width: 40px; height: auto; }
+.fastai-caption strong { display: block; font: bold 23px/1.1 Arial, sans-serif; }
+.fastai-price { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin: 0 16px; padding: 10px 0 14px; border-top: 1px solid var(--line); font-size: 15px; font-weight: 600; }
+.fastai-price small { margin-left: 3px; color: var(--soft); font-size: 12px; font-weight: 400; }
+.fastai-price span:last-child { color: var(--ring); font-size: 14px; }
+.fastai-price b { font: bold 26px/1.2 Arial, sans-serif; }
+.fastai-login { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; background: var(--light); color: var(--on-light); font-weight: 600; font-size: 14px; padding: 8px 12px; border-radius: var(--r-m); }
+.fastai-login span { font: 18px Arial, sans-serif; }
+.fastai-banner:is(:hover, :focus-visible) .fastai-login { background: var(--light-deep); box-shadow: 3px 3px var(--coral); }
+@media (max-height: 865px) { .config-sidebar { position: static; } }
 .preview { display: flex; align-items: center; justify-content: space-between; padding: 22px 24px 0; gap: 14px; }
 #chosen { color: var(--soft); font: 14px var(--font); font-variant-numeric: tabular-nums; }
 #notice, .empty { display: block; font-size: var(--t-xs); color: var(--soft); padding: 17px 24px; border-top: 1px solid var(--line); }
@@ -35,7 +48,7 @@ h2 { font-size: 21px; }
   #me { overflow-wrap: anywhere; }
   .columns { grid-template-columns: minmax(0,1fr); gap: 16px; }
   .config-page { max-width: 720px; padding-top: 18px; }
-  .routes { position: static; }
+  .config-sidebar { position: static; gap: 16px; }
   .intro { gap: 12px; }
 }
 @media(max-width:640px) {
@@ -55,4 +68,22 @@ h2 { font-size: 21px; }
   .preview h2, h2 { font-size: 18px; }
   #notice { padding: 14px 16px; }
   .quiet { padding-inline: 6px; }
+}
+@media (min-width: 921px) and (max-width: 1000px) {
+  .fastai-caption { gap: 7px; padding: 12px; }
+  .fastai-caption img { width: 32px; }
+  .fastai-login { padding-inline: 8px; }
+}
+
+/* 矮屏和手机上将价格与图片并排，避免把供应商操作挤到下一屏。 */
+@media (max-height: 950px), (max-width: 920px) {
+  .fastai-banner { display: grid; grid-template-columns: minmax(164px, 49%) 1fr; grid-template-rows: repeat(3, auto); }
+  .fastai-art { grid-area: 1 / 2 / 4; height: 100%; min-height: 0; aspect-ratio: auto; object-position: 46% center; }
+  .fastai-caption, .fastai-price { display: contents; }
+  .fastai-caption img { grid-area: 1 / 1; width: 31px; margin: 14px 0 0 14px; }
+  .fastai-caption strong { grid-area: 1 / 1; margin: 13px 0 0 52px; font-size: 20px; }
+  .fastai-price span { grid-column: 1; margin-left: 14px; }
+  .fastai-price span:first-child { grid-row: 2; font-size: 14px; margin-top: 6px; }
+  .fastai-price span:last-child { grid-row: 3; margin-bottom: 12px; }
+  .fastai-login { grid-area: 3 / 2; align-self: end; justify-self: end; margin: 0 8px 8px 0; padding: 4px 9px; font-size: 13px; z-index: 1; }
 }

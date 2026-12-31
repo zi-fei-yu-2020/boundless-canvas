@@ -16,6 +16,8 @@
 
 </div>
 
+[![FastAI · 项目实测 minimax-h3，768p 视频参考价 ¥0.07 / 秒，点击前往登录](docs/assets/fastai-banner.jpg)](https://www.fastaitoken.com/login?aff=R77459FR9JU6&utm=video)
+
 ## 功能一览
 
 | 功能 | 能做什么 |
@@ -250,7 +252,7 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 | 视频任务 · /v1/video/generations 和 OpenAI Videos 表单 | 填写服务根地址和模型 ID | 按模型支持文字或首帧 |
 | 简易视频接口 | 与下方简易协议一致的自建服务 | 首帧和参考图 |
 
-使用墨行时，地址填 `https://www.moxing.pro` 或 `https://www.moxing.pro/v1` 均可。选择 `MiniMax-H3` 可以直接传首帧。Standard 和 Turbo 添加素材时需要[公网 HTTPS 临时链接](deploy/README.md#公网首帧)，仅使用文字时无需对外提供素材。旧版已添加但提交报错的墨行 H3 模型，点「编辑」重新选择目录中的模型并保存即可。
+填写服务商提供的接口地址即可，末尾的 `/v1` 可保留或省略。使用墨行媒体任务时，`MiniMax-H3` 可以直接上传首帧。Standard 和 Turbo 添加素材时需要[公网 HTTPS 临时链接](deploy/README.md#公网首帧)，纯文字生成时无需提供素材链接。若旧版添加的墨行 H3 模型提交报错，可点「编辑」，从目录中重新选择模型并保存。
 
 <details>
 <summary>JSON 视频任务的请求过程</summary>
@@ -328,7 +330,7 @@ JSON 视频任务通过 `POST /v1/videos` 发送 `input_reference` 和 `content`
 <details>
 <summary>视频网关协议、首帧与参考图请求示例</summary>
 
-填写服务商提供的站点地址，例如 `https://www.fastaitoken.com`。程序会为该站点选择视频域名。读取模型能力后，先上传图片，再提交生成请求，最后按任务号查询进度。
+下方的 `{地址}` 代表视频网关的接口地址。系统先读取模型能力并上传图片，再提交生成请求，最后按任务号查询进度。
 
 ```http
 GET  {地址}/api/v1/models
@@ -342,8 +344,8 @@ GET  {地址}/v1/videos/{任务号}
 ```json
 {
   "model": "minimax-h3-time",
-  "prompt": "镜头跟随红色列车穿过山谷",
-  "images": ["https://example.com/first-frame.jpg"],
+  "prompt": "风吹起女孩的粉色发丝，镜头推近，白猫抬起头",
+  "images": ["{上传后返回的首帧地址}"],
   "mode": "first_last_frame",
   "duration": 5,
   "ratio": "16:9",
@@ -368,7 +370,7 @@ Content-Type: application/json
 ```json
 {
   "model": "配置了模型名时才发送此字段",
-  "prompt": "镜头跟随红色列车穿过山谷",
+  "prompt": "风吹起女孩的粉色发丝，镜头推近，白猫抬起头",
   "seconds": 5,
   "width": 1344,
   "height": 768,
@@ -383,7 +385,7 @@ Content-Type: application/json
 ```jsonl
 {"id": "任务号"}
 {"status": "queued", "progress": 0.4}
-{"status": "succeeded", "video_url": "https://example.com/video.mp4"}
+{"status": "succeeded", "video_url": "{生成后返回的视频地址}"}
 {"status": "failed", "error": "失败原因"}
 ```
 

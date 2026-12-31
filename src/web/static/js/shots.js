@@ -312,9 +312,14 @@ const Shots = (() => {
     $("sh-tail").disabled = !prev || !done(prev.video);
     $("sh-time").disabled = !done(selected);
     if (!s) {
-      visual.append(el("div", { className: "sh-placeholder" }, el("h2", {}, "从第一个镜头开始"),
-        el("p", {}, "已有画布卡片可以直接加入分镜，自由故事条保持原样。"),
-        button("新增第一个镜头", () => add(), "", "main")));
+      const strip = el("div", { className: "sh-example", ariaHidden: "true" });
+      for (const crop of ["v1", "v4", "v3"]) {
+        strip.append(el("div", { className: "shot " + crop }, el("img", { src: "/static/sample/lianfeng.jpg", alt: "" })));
+      }
+      visual.append(el("div", { className: "sh-placeholder" }, strip,
+        el("h2", {}, "从第一个镜头开始"),
+        el("p", {}, "写下画面描述，或从画布选取素材。分镜和自由故事条分别保存。"),
+        button("＋ 新增第一个镜头", () => add(), "", "main")));
       return;
     }
     if (!selected) {

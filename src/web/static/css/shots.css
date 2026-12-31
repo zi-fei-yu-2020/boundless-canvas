@@ -36,10 +36,20 @@
 .sh-over { display:flex; justify-content:center; gap:8px; padding:9px; flex-wrap:wrap; align-items:center; font-size:13px }
 .sh-over .calm { color:var(--on-pine); background:var(--night-well-deep) }
 .sh-placeholder { margin:auto; padding:24px; text-align:center }
-.sh-placeholder p { margin:10px 0 18px; color:var(--on-pine-soft); font-size:14px }
+.sh-placeholder p { margin:10px 0 18px; color:var(--soft); font-size:14px; text-wrap:balance }
 .sh-empty #sh-center { grid-column:2/-1 }
-.sh-empty #sh-visual { background:var(--pine) }
-#shot-desk.sh-empty .sh-placeholder h2 { font-size:28px }
+#sh-visual:has(.sh-placeholder) {
+  color:var(--ink); border:1px solid var(--stroke); background-color:var(--panel);
+  background-image:radial-gradient(var(--line) .8px, transparent .9px); background-size:24px 24px;
+}
+.sh-empty #sh-visual { container-type:size }
+.sh-empty .sh-placeholder { width:min(100%, 560px); padding:16px }
+#shot-desk.sh-empty .sh-placeholder h2 { font-size:clamp(24px, 3vw, 32px) }
+#shot-desk.sh-empty .sh-placeholder .main { padding:0 20px; min-height:44px }
+.sh-example { display:flex; gap:8px; width:min(100%, 150cqh); margin:0 auto 28px }
+.sh-example .shot { flex:1; min-width:0; box-shadow:0 0 0 3px var(--panel), 0 0 0 4px var(--stroke) }
+#sh-visual .sh-example img { object-fit:cover }
+@container (max-height: 340px) { .sh-example { display:none } }
 #sh-warning,#sh-conflict { border-radius:var(--r-m); background:var(--note); color:var(--on-note); padding:10px 14px; font-size:14px }
 #sh-conflict { display:flex; gap:10px; align-items:center; position:fixed; z-index:60; left:50%; top:64px; transform:translateX(-50%); width:max-content; max-width:96vw; box-shadow:var(--shade) }
 #sh-actions { justify-content:start; flex-wrap:wrap; gap:7px }

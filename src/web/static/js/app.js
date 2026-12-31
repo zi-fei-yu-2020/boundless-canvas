@@ -119,7 +119,8 @@ function keepDraft() {
   if (!draftReady) return;
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => Drafts.set("video", {
-    prompt: $("prompt").value, secs: wantedSecs, tier, frameChoice, videoRatio, size: wantedSize, selected: enginePicked ? engine : null, refs: refs.map((r) => r.blob),
+    prompt: $("prompt").value, secs: wantedSecs, tier, frameChoice, videoRatio, size: wantedSize,
+    selected: enginePicked ? engine : null, defaultAtSave: defaultEngine(), refs: refs.map((r) => r.blob),
     picked: picked && { ratio: picked.ratio, file: picked.file, from: picked.from, asset: picked.asset },
   }), 300);
 }
@@ -129,9 +130,11 @@ async function restoreDraft() {
   if (draft?.refs) draft.refs = draft.refs.filter((r) => r instanceof Blob);
   // 读草稿期间已经动手写了，就以现在的为准
   if (draft && !picked && !refs.length && !$("prompt").value) {
-    if (draft.selected && !enginePicked) {
+    // 旧草稿没有默认模型记录。需要重新选择付费接口时，不能靠恢复草稿替用户选。
+    const sameDefault = draft.defaultAtSave === undefined || draft.defaultAtSave === defaultEngine();
+    if (!enginePicked && !state.needs_choice && sameDefault && draft.selected && validEngine(draft.selected)) {
       enginePicked = true;
-      engine = validEngine(draft.selected) ? draft.selected : null;
+      engine = draft.selected;
     }
     const kept = draft.picked;
     if (kept) {

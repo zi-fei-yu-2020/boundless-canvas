@@ -125,6 +125,33 @@ def test_unknown_relay_finds_the_working_path_once(world):
     assert "路径" in finished(c, submit(c, channel=manual["id"]), "failed")["error"] and len(gate.tried) == 1
 
 
+def test_legacy_shared_grok_adapts_only_after_route_rejection(world):
+    gate = Relay("/v1/videos")
+    w, c, cid = setup(world, gate, kind="grok", model="grok-imagine-video-1.5")
+    row = w.studio.channels.get(cid)
+    assert "automatic" not in row
+    first = finished(c, submit(c, channel=cid, resolution="1080p"))
+    assert gate.tried == ["/v1/videos/generations", "/v1/videos"]
+    assert first["video"] and w.studio.jobs[first["id"]].route == "videos-json"
+    body = json.loads(gate.orders[0][0])
+    assert body["model"] == row["model"] and body["resolution"] == "1080P"
+    assert body["input_reference"].startswith("data:image/jpeg;base64,")
+    finished(c, submit(c, channel=cid, resolution="720p"))
+    assert gate.tried[2:] == ["/v1/videos"] and len(gate.orders) == 2
+    assert channels._paths({**row, "automatic": False}, {}) == ["grok"]
+    assert channels._paths({**row, "base_url": "https://api.x.ai"}, {}) == ["grok"]
+    assert channels._paths(row, {"route": "grok"}) == ["grok"]
+
+
+@pytest.mark.parametrize("reply", [Reply(404, {"error": "model not found"}), Reply(401, {}), TimeoutError()])
+def test_legacy_grok_does_not_resubmit_for_other_failures(world, reply):
+    gate = Gate(order=reply)
+    w, c, cid = setup(world, gate, kind="grok", model="grok-imagine-video-1.5")
+    finished(c, submit(c, channel=cid), "failed")
+    assert len(gate.orders) == 1
+    assert not BOOK.path_of(w.studio.channels.get(cid))
+
+
 def test_text_model_tries_other_protocols(world):
     w = world(stock=False)
     _, c = ready(w)

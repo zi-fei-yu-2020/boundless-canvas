@@ -416,7 +416,9 @@ function retryBill() {
   const model = retryTarget;
   if (!model) { $("retry-bill").textContent = ""; return; }
   const cost = videoCost(model, $("retry-size").value, +$("retry-seconds").value);
-  $("retry-bill").textContent = ["将提交一条新任务", payNote({ ...model, category: "video" }), cost].filter(Boolean).join("，") + "。";
+  const action = retryJob.status === "failed" && retryJob.mine
+    ? "重试会重新提交，作品列表只显示最新结果" : "将提交一条新任务";
+  $("retry-bill").textContent = [action, payNote({ ...model, category: "video" }), cost].filter(Boolean).join("，") + "。";
 }
 
 function retryFields() {

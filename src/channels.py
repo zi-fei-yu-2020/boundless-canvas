@@ -525,6 +525,18 @@ def catalog_check(found):
     return {"ok": None, "status": 200, "catalog": "unlisted", "detail": "连接成功，目录未列出此模型。"}
 
 
+def video_entries(data, http, url, headers):
+    """部分中转默认分页目录只列文本模型，视频模型在同站的分类目录中。"""
+    if not isinstance(data, dict) or not {"first_id", "last_id", "has_more"} <= data.keys():
+        return []
+    try:
+        code, videos = http.request("GET", url + "?kind=video", headers, timeout=15)
+    except ApiFail:
+        return []
+    rows = videos.get("data") if code == 200 and isinstance(videos, dict) else None
+    return [m for m in rows if isinstance(m, dict) and m.get("kind") == "video"] if isinstance(rows, list) else []
+
+
 def probe(row, http):
     """不花钱地看地址、密钥和模型对不对。"""
     try:
@@ -546,6 +558,8 @@ def probe(row, http):
                 return {"ok": None, "status": code, "catalog": "unavailable",
                         "detail": "服务有响应，未识别到模型列表。请核对接口地址和协议。"}
             found = any((item.get("id") if isinstance(item, dict) else item) == row["model"] for item in entries)
+            if not found and not video.fixed(row):
+                found = any(item.get("id") == row["model"] for item in video_entries(data, http, url, headers_for(row)))
             return catalog_check(found)
         return _probe_gateway(row, http) if kind_of(row) == "gateway" else _probe_simple(row, http)
     except ApiFail as e:
@@ -826,7 +840,7 @@ def refuse(code, data):
 def _paths(row, spec):
     """自动适配时，依次可以试哪些协议。手动指定的、官方站的不换。"""
     kind = spec.get("route") or video.kind_in_use(row) or kind_of(row)
-    if spec.get("route") or not row.get("automatic") or kind not in video.FALLBACK or video.fixed(row):
+    if spec.get("route") or not video.auto_route(row):
         return [kind]
     need = "first" if spec.get("mode") in (None, "", "first") else spec["mode"]
     return [kind, *(k for k in video.FALLBACK if k != kind and need in video.WIRE[k]
@@ -855,7 +869,7 @@ def _order(row, spec, http, wait):
                 spec["on_phase"]("waiting")
                 wait(pause)
                 continue
-            if row.get("automatic") and kind in video.FALLBACK:
+            if video.auto_route(row) and kind in video.FALLBACK:
                 BOOK.learn_path(row, kind)
             if spec.get("on_route"):
                 spec["on_route"](kind)
@@ -893,7 +907,7 @@ def _submit(row, spec, http, wait):
     if code in (404, 405, 501) and not (kind == "media-task" and isinstance(data, dict) and "model" in _detail(data).lower()):
         detail = _detail(data).lower()
         if "model" not in detail and "模型" not in detail or "url" in detail or "route" in detail:
-            raise WrongPath("视频提交路径或模型未匹配，请核对服务商的接口协议与模型 ID。")
+            raise WrongPath(f"服务商未提供匹配的视频提交路径（HTTP {code}），请尝试其他视频接口。")
         raise Rejected("服务商没有找到这个模型，请从最新列表里重新选择。（" + _detail(data) + "）")
     if kind == "media-task" and code in (400, 422):
         error = data.get("error") if isinstance(data, dict) else None

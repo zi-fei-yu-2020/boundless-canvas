@@ -42,10 +42,16 @@ def fixed(row):
     return host in GROK_HOSTS | MOXING | OPENAI_HOSTS or host.endswith((".volces.com", ".bytepluses.com"))
 
 
+def auto_route(row):
+    """旧版 Grok 中转配置没有 automatic 标记。保留显式固定协议和官方站的行为。"""
+    kind = row.get("kind")
+    return kind in FALLBACK and not fixed(row) and row.get("automatic", kind == "grok")
+
+
 def kind_in_use(row):
     """自动适配的模型，用上次实际走通的协议。"""
     kind = row.get("kind")
-    return (BOOK.path_of(row) or kind) if row.get("automatic") and kind in FALLBACK else kind
+    return (BOOK.path_of(row) or kind) if auto_route(row) else kind
 
 
 def limits(row):
@@ -185,6 +191,8 @@ def configure(row):
         row.update(min_s=4, max_s=12, resolutions=["720p"])
     elif kind in ("videos-json", "video-generations"):
         row.update(min_s=1, max_s=15, resolutions=["768p"] if model.startswith("minimax-h3") else ["720p"])
+        if model == "grok/grok-imagine-video-1.5":
+            row["resolutions"] = ["480p", "720p", "1080p"]
     elif kind == "grok":
         row.update(min_s=1, max_s=15, resolutions=["480p", "720p"])
         if model.startswith("grok-imagine-video-1.5"):

@@ -92,6 +92,27 @@ def test_metadata_and_fallback():
     assert not row["automatic"] and row["protocol"] == "videos-json" and row["auth"] == "x-api-key"
 
 
+@pytest.mark.parametrize("available", [True, False])
+def test_split_video_directory_preserves_full_model_id(available):
+    mid = "grok/grok-imagine-video-1.5"
+
+    def reply(req, timeout):
+        assert req.get_method() == "GET"
+        if req.full_url == SITE + "/v1/models":
+            return Reply(200, dict(first_id="a", last_id="b", has_more=False, data=[{"id": "gpt-4.1"}]))
+        if available and req.full_url == SITE + "/v1/models?kind=video":
+            return Reply(200, {"data": [{"id": mid, "kind": "video", "supported_endpoint_types": ["openai-video"]}]})
+        return Reply(404, {})
+
+    http = channels.Http(reply)
+    models = {m["id"]: m for m in providers.discover((SITE, KEY), http)["models"]}
+    assert "gpt-4.1" in models and (mid in models) == available
+    if available:
+        assert models[mid]["protocol"] == "videos-json" and "1080p" in models[mid]["sizes"]
+    row = providers.prepare({}, dict(base_url=SITE, model=mid, api_key=KEY))
+    assert channels.probe(row, http)["catalog"] == ("matched" if available else "unlisted")
+
+
 def test_auto_supplier_access_and_directory(world):
     w = world(stock=False)
     admin, user = w.client("管理员"), w.client("小明")

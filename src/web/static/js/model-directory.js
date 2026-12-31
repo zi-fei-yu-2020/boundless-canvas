@@ -530,7 +530,8 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     list.replaceChildren(...items);
     list.scrollTop = 0;
     const p = $("protocol").value;
-    const presets = (suggestions[p] || []).filter((id) => !catalog.some((m) => m.id === id) && simplify(id).includes(query));
+    const presets = (suggestions[p] || []).filter((id) =>
+      !catalog.some((m) => m.id === id || m.id === "grok/" + id) && simplify(id).includes(query));
     $("suggestions").replaceChildren(el("small", { textContent: "常用 ID" }), ...presets.map((id) =>
       button(id, () => pickModel({ id, category: "video" }), "preset")));
     $("suggestions").hidden = !presets.length;

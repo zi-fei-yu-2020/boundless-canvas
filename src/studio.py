@@ -90,6 +90,7 @@ class Job:
     audios: list = field(default_factory=list)
     resolution: str = ""        # 实际用的分辨率，例如 768p
     route: str = ""             # 自动适配时实际走通的协议，重启后照着它接着问
+    retry_of: str = ""          # 本次重试替代的失败任务。各次提交仍独立记账。
 
     @property
     def share(self):
@@ -277,6 +278,7 @@ class Studio:
             mode, ratio = mode or reuse.mode, ratio or reuse.ratio
         channel = (channel or "").strip()
         prompt = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", " ", prompt.replace("\r\n", "\n")).strip()
+        retry = reuse and reuse.status == "failed" and reuse.owner == user.name and reuse.prompt == prompt
         if not prompt:
             raise Fail(400, "请先写一句要求。")
         if len(prompt) > PROMPT_MAX:
@@ -347,18 +349,25 @@ class Studio:
             label = channels.look(row, width, height, resolution, mode, ratio)
             job = Job(attempt or secrets.token_hex(12), user.name, prompt, tier, width, height,
                       secrets.randbelow(2**48), time.time(), seconds=seconds, refs=len(extra),
-                      channel=channel, out_label=label if label.startswith(ratio) else f"{ratio} · {label}", resolution=resolution,
+                      channel=channel, retry_of=reuse.id if retry else "",
+                      out_label=label if label.startswith(ratio) else f"{ratio} · {label}", resolution=resolution,
                       mode=mode, ratio=ratio, has_image=has_image, videos=clips, audios=sounds,
                       personal_revision=row["revision"] if providers.is_personal(channel) else "",
                       channel_stamp="" if providers.is_personal(channel) else channel_stamp(row))
             try:
-                for small, path in zip(extra, self.ref_paths(job)):
-                    small.save(path, "JPEG", quality=92, subsampling=0)
+                for small, path, raw in zip(extra, self.ref_paths(job), refs):
+                    if reuse:
+                        path.write_bytes(raw)
+                    else:
+                        small.save(path, "JPEG", quality=92, subsampling=0)
                 paths = self.input_paths(job)
                 for kind, blobs in (("video", videos), ("audio", audios)):
                     for path, blob in zip(paths[kind], blobs):
                         path.write_bytes(blob)
-                if img:
+                if reuse and source:
+                    # 复用时保留原始 JPEG，避免连续重试反复压缩。
+                    self.image_path(job).write_bytes(source.read_bytes())
+                elif img:
                     img.save(self.image_path(job), "JPEG", quality=95, subsampling=0)
                 preview = img or Image.new("RGB", (width, height), "#14312d")
                 media.fit_image(preview, (width // 2, height // 2)).save(self.frame_path(job), "JPEG", quality=86)
@@ -370,6 +379,8 @@ class Studio:
                             links[url] = path
                 with self.cond:
                     self.check_room(user, job.share, channel, attempt)   # 解码期间别人可能已经占了位置
+                    if retry and (reuse.deleted or reuse.status != "failed" or reuse.id in self._replaced()):
+                        raise Fail(409, "这条作品已更新，请刷新后查看最新结果。")
                     if providers.is_personal(channel) and not self.personal.for_job(job):
                         raise Fail(409, "接口已变更，请刷新再提交。")
                     current = self.latest_user(user)
@@ -605,6 +616,10 @@ class Studio:
         with self.cond:
             return [self.view(self.jobs[i], user) for i in ids if i in self.jobs]
 
+    def _replaced(self):
+        """取消重试时恢复原卡。删除最新作品后，旧失败记录也不应重新出现。"""
+        return {j.retry_of for j in self.jobs.values() if j.retry_of and j.status != "cancelled"}
+
     def state(self, user, everyone, *, page=0, focus="", watch=(), summary=False, query=""):
         with self.cond:
             shown = [] if summary else [j for j in self.jobs.values() if (everyone or j.owner == user.name) and j.status != "cancelled" and not j.deleted]
@@ -612,7 +627,8 @@ class Studio:
             gallery = {}
             if page:
                 # 进行中的任务始终可见，不占用作品页的六个位置。
-                finished = [j for j in shown if j.status in ("done", "failed")]
+                replaced = self._replaced()
+                finished = [j for j in shown if j.status == "done" or (j.status == "failed" and j.id not in replaced)]
                 query = query.strip().casefold()[:100]
                 ids = [j.id for j in finished if not query or query in j.prompt.casefold()]
                 pages = max(1, (len(ids) + PAGE_SIZE - 1) // PAGE_SIZE)

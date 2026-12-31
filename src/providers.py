@@ -311,6 +311,8 @@ def catalog(row, http):
     models = data.get("data", data.get("models")) if isinstance(data, dict) else data
     if not isinstance(models, list):
         raise Fail(502, "无法读取模型目录，可以手动填写模型 ID。")
+    if row["protocol"] == "chat" and not video.fixed(row):
+        models = models + channels.video_entries(data, http, path, headers(row))
     result = {}
     for item in models:
         if isinstance(item, str):

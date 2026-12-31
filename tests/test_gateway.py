@@ -485,6 +485,54 @@ def test_again_uses_same_settings(world):
     assert post(c, image=None, from_job=first).status_code == 410
 
 
+def test_failed_retries_share_one_gallery_slot_and_keep_history(world):
+    w = world(backend=FakeBackend(error=Told()))
+    c = w.client("管理员")
+    first = submit(c)
+    finished(c, first, "failed")
+    second = submit(c, image=None, reuse=first)
+    finished(c, second, "failed")
+    third = submit(c, image=None, reuse=second, seconds="10")
+    finished(c, third, "failed")
+    state = c.get(f"/api/state?page=1&watch={first}&q=猫").json()
+    assert state["gallery"]["ids"] == [third] and state["gallery"]["total"] == 1
+    assert {j["id"] for j in state["jobs"]} == {first, third}
+    assert c.get("/api/admin/jobs").json()["counts"]["failed"] == 3
+    assert w.studio.image_path(w.studio.jobs[first]).read_bytes() == w.studio.image_path(w.studio.jobs[third]).read_bytes()
+    w.backend.error = None
+    success = submit(c, image=None, reuse=third)
+    finished(c, success)
+    assert c.get("/api/state?page=1").json()["gallery"]["ids"] == [success]
+    more = submit(c, image=None, reuse=success)
+    finished(c, more)
+    for _ in range(4):
+        finished(c, submit(c))
+    w.studio.stop()
+    restored = world(users=w.users)
+    c = restored.client("管理员")
+    gallery = c.get("/api/state?page=1").json()["gallery"]
+    assert gallery["all"] == 6 and gallery["pages"] == 1 and gallery["ids"][-2:] == [more, success]
+    assert c.post(f"/api/jobs/{success}/delete").status_code == 200
+    assert c.get("/api/state?page=1").json()["gallery"]["all"] == 5
+
+
+def test_retry_in_progress_blocks_stale_click_and_cancel_restores_card(world):
+    w = world(backend=FakeBackend(error=Told()))
+    c = w.client("小明")
+    first = submit(c)
+    finished(c, first, "failed")
+    w.backend.error, w.backend.hold = None, True
+    retry = submit(c, image=None, reuse=first)
+    until(lambda: len(w.backend.seen) == 2)
+    assert post(c, image=None, reuse=first).status_code == 409
+    assert c.get("/api/state?page=1").json()["gallery"]["ids"] == []
+    assert c.post(f"/api/jobs/{retry}/cancel").status_code == 200
+    w.backend.release()
+    until(lambda: job(c, retry) is None)
+    assert c.get("/api/state?page=1").json()["gallery"]["ids"] == [first]
+    assert len(w.backend.seen) == 2
+
+
 # ---------- 取消和删除 ----------
 
 def test_cancel_before_the_order_is_sent(world):

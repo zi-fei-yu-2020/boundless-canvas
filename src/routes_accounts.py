@@ -111,6 +111,20 @@ def register(app, ctx):
         added = await run_in_threadpool(create_user, await read_body(request), False)
         return {"id": added.id, "name": added.name}
 
+    @app.post("/api/admin/users/defaults")
+    async def set_defaults(request: Request, user=Depends(ctx.host)):
+        return await run_in_threadpool(friends.set_defaults, await read_body(request), config)
+
+    @app.post("/api/admin/users/batch")
+    async def batch_users(request: Request, user=Depends(ctx.host)):
+        body = await read_body(request, limit=1024 * 1024)
+
+        def work():
+            with studio.cond:
+                return friends.batch(body, config)
+
+        return await run_in_threadpool(work)
+
     def change_user(uid, fields):
         with studio.cond:
             target = next((u for u in config.users.values() if u.id == uid), None)

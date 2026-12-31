@@ -31,7 +31,8 @@
 #editor button:disabled { opacity: .48; }
 #ed-form label { font-size: var(--t-s); font-weight: 600; }
 #ed-form output { float: right; color: var(--soft); font-weight: 400; }
-#ed-form :is(textarea,select) { width: 100%; min-width: 0; font-size: 16px; padding: 10px; background: var(--well); color: var(--ink); border: 0; border-radius: 12px; }
+#ed-form select { width: 100%; }
+#ed-form textarea { width: 100%; min-width: 0; font-size: 16px; padding: 10px; background: var(--well); color: var(--ink); border: 0; border-radius: 12px; }
 #ed-prompt { resize: vertical; min-height: 88px; }
 #ed-form input[type=range] { width: 100%; accent-color: var(--ring); height: 28px; }
 #ed-form .ed-row { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; }

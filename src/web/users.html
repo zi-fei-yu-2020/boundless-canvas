@@ -29,25 +29,53 @@
     <div><h2>开放注册</h2><p id="policy">正在读取注册设置…</p></div>
     <label class="toggle"><span id="gate-label"></span><input type="checkbox" role="switch" aria-label="开放注册" id="registration" disabled></label>
   </section>
+  <section class="panel defaults" aria-labelledby="defaults-title">
+    <header>
+      <h2 id="defaults-title">新用户默认权限</h2>
+      <button class="calm" id="edit-defaults" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#edit"/></svg>编辑</button>
+    </header>
+    <div id="default-summary"></div>
+    <div class="apply-row">
+      <small id="default-note">仅对新注册和管理员新建的账号生效。</small>
+      <button class="link" id="apply-defaults" disabled>应用到已有用户 <span aria-hidden="true">→</span></button>
+    </div>
+  </section>
   <p id="feedback" role="status" hidden></p>
-  <section class="panel" aria-label="用户列表">
+  <section class="panel directory" aria-label="用户列表">
     <header class="tools">
       <h2>全部用户 <span id="count"></span></h2>
       <label class="find"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="search" placeholder="搜索用户名" aria-label="搜索用户名"></label>
       <select id="filter" aria-label="筛选用户"><option value="all">全部状态</option><option value="enabled">已启用</option><option value="disabled">已停用</option><option value="unassigned">未授权站内资源</option><option value="shared_text">已授权共享文字</option><option value="shared_image">已授权共享图片</option><option value="shared">已授权共享视频</option></select>
     </header>
+    <div class="selection" id="selection">
+      <label><input id="select-page" type="checkbox">本页全选</label>
+      <button id="select-all" class="link"></button>
+      <strong id="selected-count" role="status"></strong>
+      <button id="clear-selection" class="link" hidden>取消选择</button>
+      <div id="batch-actions" hidden>
+        <button data-mode="grant">批量授权</button>
+        <button data-mode="quota">调整额度</button>
+        <button data-mode="enable">批量启用</button>
+        <button data-mode="disable">批量停用</button>
+      </div>
+    </div>
     <div class="line legend" aria-hidden="true"><span>用户</span><span>账号状态</span><span>站内授权</span><span>今日额度</span><span>最近活跃</span><span>操作</span></div>
     <div id="list"></div>
     <p id="empty" hidden>没有匹配的账号，试试其他用户名或筛选条件。</p>
+    <nav id="pager" aria-label="用户分页">
+      <select id="page-size" aria-label="每页用户数"><option value="20">每页 20 人</option><option value="50">每页 50 人</option><option value="100">每页 100 人</option></select>
+      <div id="page-buttons"></div>
+    </nav>
     <footer>每 5 秒视频计 1 份额度。个人接口由<a href="/admin">管理概览</a>中的「允许用户自配接口」统一控制。</footer>
   </section>
 </main>
 <dialog id="editor" aria-labelledby="title">
   <form id="account" autocomplete="off">
     <header><h2 id="title"></h2><button type="button" class="quiet close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button></header>
+    <p id="defaults-help" hidden>新账号会自动获得以下权限和额度。共享接口由站点付费，已有账号保持原设置。</p>
     <fieldset id="fields">
       <label id="name-row">用户名<input id="username" required maxlength="12" placeholder="最多 12 个字" autocomplete="off"></label>
-      <label><span id="password-label">密码</span><input id="password" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
+      <label id="password-row"><span id="password-label">密码</span><input id="password" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
       <p id="reset-note">重置密码会退出所有设备，并清除个人接口和默认选择。</p>
       <label class="quota">视频每日份数<input type="number" id="daily" min="1" max="100" placeholder="不限"><small>留空不限</small></label>
       <details id="caps"><summary>分类额度与每日预算</summary>
@@ -71,6 +99,18 @@
     <p id="warning" hidden>此操作无法撤销。该用户会立即退出登录，个人接口和密钥将被清除。已有作品和画布保留，用户名不能再次注册。</p>
     <p class="problem" id="error" role="alert" hidden></p>
     <footer><button type="button" class="calm close">取消</button><button class="main" id="save">保存</button></footer>
+  </form>
+</dialog>
+<dialog id="batch" aria-labelledby="batch-title">
+  <form id="batch-form">
+    <header><h2 id="batch-title"></h2><button type="button" class="quiet close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button></header>
+    <div class="batch-scroll">
+      <p id="batch-help"></p>
+      <fieldset id="batch-fields"></fieldset>
+    </div>
+    <p class="impact" id="impact" role="status"></p>
+    <p class="problem" id="batch-error" role="alert" hidden></p>
+    <footer><button type="button" class="calm close">取消</button><button class="main" id="batch-save">确认修改</button></footer>
   </form>
 </dialog>
 </body>

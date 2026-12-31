@@ -25,13 +25,13 @@
 .pr-page,.pr-block { display:grid; align-content:start; gap:14px; padding:24px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
 .pr-page>button { justify-self:start }
 #production label { min-width:0; display:grid; gap:6px; font-size:13px; color:var(--soft) }
-#production :is(input:not([type=checkbox]),select,textarea) { background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:9px; padding:9px 12px; font:14px/1.55 var(--font); width:100%; min-width:0 }
+#production select { width:100% }
+#production :is(input:not([type=checkbox]),textarea) { background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:9px; padding:9px 12px; font:14px/1.55 var(--font); width:100%; min-width:0 }
 #production textarea { resize:vertical }
-#production .pr-rail select { background:var(--panel) }
 #production button { white-space:nowrap; flex:none }
 #production :is(.main,.calm) { min-height:38px; font-size:14px; border-radius:10px; padding:0 15px }
 #production button:disabled { opacity:.55; cursor:default }
-#production :focus-visible { outline:2px solid var(--light); outline-offset:2px }
+#production :focus-visible:not(select) { outline:2px solid var(--light); outline-offset:2px }
 .pr-spec { display:grid; gap:12px; grid-template-columns:2fr 1fr 1fr 1.25fr }
 .pr-modes { display:flex; gap:4px; background:var(--paper); border-radius:12px; padding:4px }
 #production .pr-modes button { flex:1; min-height:36px }

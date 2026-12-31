@@ -24,13 +24,14 @@
 .menu summary:hover, .menu[open] summary { background: var(--well); }
 .sheet { position: absolute; top: calc(100% + 8px); left: 0; width: 304px; display: grid; gap: 6px; padding: 16px; border-radius: var(--r-l); }
 .sheet h2 { padding: 0 0 6px; color: var(--ink); font-size: var(--t-m); }
-#board-list { display: grid; gap: 2px; max-height: 36dvh; margin: 0 -8px; overflow-y: auto; }
+#board-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 36dvh; margin: 0 -8px; overflow-y: auto; }
 #board-list button { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; border-radius: var(--r-s); color: var(--ink); text-align: left; transition: background-color var(--quick); }
 #board-list button:hover { background: var(--well); }
 #board-list button :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #board-list button span + span { color: var(--soft); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
-#board-list [aria-current="true"] { background: var(--light-wash); font-weight: 600; }
-.sheet label { padding-top: 12px; color: var(--soft); font-size: var(--t-xs); }
+#board-switch { min-width: 0; margin-bottom: 6px; }
+.menu .sheet label { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink); font-weight: 600; }
+.menu .sheet label span { color: var(--soft); font-size: var(--t-xs); font-weight: 400; }
 .sheet input { min-height: 42px; padding: 0 12px; border: 0; border-radius: var(--r-s); background: var(--well); color: var(--ink); }
 .sheet .danger { justify-self: start; margin-left: -10px; color: var(--bad); }
 
@@ -304,7 +305,6 @@
 
 /* 手机只读查看 */
 .small #small-boards { display: grid; gap: 12px; width: 100%; margin-bottom: 24px; }
-.small select { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--panel); }
 .small-clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .small-clips button { aspect-ratio: 16 / 9; border-radius: var(--r-s); overflow: hidden; background: var(--well); }
 .small-clips img { object-fit: cover; }

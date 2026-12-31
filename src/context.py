@@ -112,7 +112,7 @@ class Context:
 
     def directory(self):
         return {"users": self.studio.user_list(), "registration": self.friends.registration,
-                "default_daily": self.config.default_daily}
+                "default_daily": self.config.default_daily, "defaults": self.friends.new_user_defaults(self.config)}
 
     async def read_form(self, request, allowed, refs=0, *, audiovisual=False):
         """收表单：限大小、限字段。返回 (文字字段, 图片内容)；允许参考图时再多返回一个列表。"""

@@ -233,7 +233,7 @@ html:has(.view[open]) { overflow: hidden; scrollbar-gutter: auto; }
 #retry-prompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--soft); }
 .retry-options { display: flex; gap: 12px; }
 #retry-form label { display: grid; flex: 1; min-width: 0; gap: 6px; font-size: 14px; font-weight: 600; }
-#retry-form select { min-width: 0; width: 100%; height: 44px; padding: 0 10px; font-size: 16px; font-weight: 400; background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-s); text-overflow: ellipsis; }
+#retry-form select { width: 100%; }
 #retry-form p, #retry-config { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 #retry-config { color: var(--ring); }
 #retry-note { background: var(--note); color: var(--on-note); border-radius: var(--r-s); padding: 10px 12px; }
@@ -398,5 +398,4 @@ html:has(#clear-dialog[open]) { overflow: hidden; }
 #works-search { margin-left: auto; width: min(240px, 100%); min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--panel); font-size: var(--t-s); }
 @media (max-width: 600px) { #works-search { width: 100%; margin-left: 0; } .cap p + p { white-space: normal; } }
 
-.setting select { min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-m); background: var(--well); font-size: var(--t-s); }
 .go.armed { background: var(--night); color: var(--on-scrim); }

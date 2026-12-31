@@ -1495,13 +1495,15 @@ $("redo").addEventListener("click", redo);
 
 $("menu").addEventListener("toggle", guard(async () => {
   if (!$("menu").open) return;
+  $("board-switch").hidden = true;
   $("rename").value = board.name;
   await save();
   const { boards } = await get("/api/boards");
-  $("board-list").replaceChildren(...boards.map((b) => {
+  const others = boards.filter(b => b.id !== board.id);
+  $("board-switch").hidden = !others.length;
+  $("board-list").replaceChildren(...others.map((b) => {
     const node = button("", async () => { await Shots.flush(); await openBoard(b.id); $("menu").open = false; }, "", "");
-    node.append(el("span", { textContent: b.name }), el("span", { textContent: `${b.count} 张` }));
-    node.setAttribute("aria-current", b.id === board.id);
+    node.append(el("span", { textContent: b.name }), el("span", { textContent: `${b.count} 张卡片` }));
     return node;
   }));
 }));

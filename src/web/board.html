@@ -29,14 +29,16 @@
   <details class="menu" id="menu">
     <summary title="换一张画布、改名或新建"><span id="board-name">画布</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#down-s"/></svg></summary>
     <div class="sheet">
-      <h2>我的画布</h2>
-      <div id="board-list"></div>
+      <section id="board-switch" hidden>
+        <h2>切换画布</h2>
+        <div id="board-list"></div>
+      </section>
       <button type="button" class="calm" id="board-new">新建空白画布</button>
       <button type="button" class="calm" id="new-idea">从创意新建</button>
       <button type="button" class="calm" id="new-import">导入剧本新建</button>
-      <label for="rename">给这张画布改名</label>
+      <label for="rename">当前画布 <span>点击名称可修改</span></label>
       <input id="rename" maxlength="40" autocomplete="off">
-      <button type="button" class="quiet danger" id="board-delete">删掉这张画布</button>
+      <button type="button" class="quiet danger" id="board-delete">删除当前画布</button>
     </div>
   </details>
   <div class="view-tabs" role="group" aria-label="画布视图">

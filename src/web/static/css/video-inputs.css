@@ -1,14 +1,11 @@
 /* 复用作品区的松墨底和帧标。两张图片时等宽并排，直接读出方向。 */
-.video-select, .film-options select, .film-ratio {
-  min-width: 0; max-width: 100%; padding: 8px 10px; height: 40px;
-  font: 500 var(--t-s) var(--font); color: var(--ink);
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-s);
-  text-overflow: ellipsis; cursor: pointer;
-}
 .video-select { width: 100%; }
 .film-options, .film-caption, .frame-choice { display: flex; align-items: center; gap: 8px; }
-.film-options select { flex: 1; background: var(--well); border-color: transparent; font-variant-numeric: tabular-nums; }
-.film-options :is(#sizes, #dock-size) { flex-grow: 1.7; }
+/* 空间不足时换行，保留「自动画幅」和两位数时长的显示空间。 */
+.film-options { flex-wrap: wrap; }
+.film-options select { flex: 1 1 82px; }
+.film-options :is(#video-ratio, #dock-ratio) { flex-basis: 108px; }
+.film-options :is(#sizes, #dock-size) { flex: 1.7 1 92px; }
 .film-caption { justify-content: space-between; }
 .frame-choice { background: var(--well); border-radius: 99px; padding: 3px; flex: none; gap: 0; }
 .frame-choice button { border-radius: 99px; min-height: 30px; padding: 3px 11px; font-size: var(--t-xs); color: var(--soft); }
@@ -39,7 +36,6 @@
 @media (max-width: 420px) {
   .film-caption { flex-wrap: wrap; }
   .film-options { gap: 5px; }
-  .film-options select { padding: 5px 3px; font-size: 13px; }
 }
 
 .ref-mini button[aria-label] { display: inline-flex; gap: 5px; align-items: center; padding: 3px 6px; border-radius: var(--r-s); background: var(--well); font-size: var(--t-xs); }

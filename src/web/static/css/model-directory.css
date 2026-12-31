@@ -79,10 +79,9 @@ fieldset { border: 0; min-width: 0; padding: 0; }
 .field legend { padding: 0; margin-bottom: 6px; }
 .field small, #catalog-note, .advanced span { color: var(--soft); font-size: 13px; font-weight: 400; }
 .pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: end; }
-:is(dialog,.pick) select, dialog input:not([type=checkbox]) { background: var(--paper); width: 100%; min-width: 0; height: 45px; border-radius: 10px; border: 1px solid var(--line); padding: 0 12px; font-size: 15px; text-overflow: ellipsis; }
-:is(dialog,.pick) select { cursor: pointer; }
-:is(dialog,.pick) select:disabled { color: var(--soft); cursor: default; opacity: 1; }
-:is(dialog,.pick) select:hover:enabled, dialog input:hover { border-color: var(--ring); }
+dialog input:not([type=checkbox]) { background: var(--paper); width: 100%; min-width: 0; height: 45px; border-radius: 10px; border: 1px solid var(--line); padding: 0 12px; font-size: 15px; text-overflow: ellipsis; }
+:is(dialog,.pick) select { width: 100%; }
+dialog input:hover { border-color: var(--ring); }
 .field input[type=checkbox] { width: 17px; height: 17px; margin-right: 6px; accent-color: var(--ring); vertical-align: middle; }
 .field label:has(input) { font-weight: 400; }
 .model-line { justify-content: space-between; }
@@ -126,5 +125,5 @@ dialog footer { padding: 14px 24px; border-top: 1px solid var(--line); bottom: 0
   dialog footer { gap: 4px; padding: 12px 8px; }
   dialog footer .main { padding: 0 12px; }
   dialog .quiet { padding-inline: 6px; }
-  :is(dialog,.pick) select, dialog input:not([type=checkbox]) { font-size: 16px; }
+  dialog input:not([type=checkbox]) { font-size: 16px; }
 }

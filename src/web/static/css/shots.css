@@ -53,7 +53,8 @@
 .sh-take[aria-pressed=true],#sh-reel [aria-current=true] { outline:2px solid var(--light); outline-offset:1px }
 #sh-fields { display:grid; align-content:start; gap:12px; grid-template-columns:minmax(0,1fr); padding:16px }
 #sh-fields label,#sh-fields strong,#sh-fields summary { display:grid; gap:5px; min-width:0; font-size:13px; font-weight:600 }
-#sh-fields :is(input,select,textarea) { background:var(--paper); border:1px solid var(--line); border-radius:9px; font-size:14px; padding:8px 10px; min-width:0; width:100%; font-weight:400; resize:vertical }
+#sh-fields select { width:100% }
+#sh-fields :is(input,textarea) { background:var(--paper); border:1px solid var(--line); border-radius:9px; font-size:14px; padding:8px 10px; min-width:0; width:100%; font-weight:400; resize:vertical }
 #sh-fields details label { margin:10px 0 }
 #sh-fields summary { display:list-item; cursor:pointer }
 #sh-fields .quiet { justify-self:start; font-weight:500; font-size:13px; color:var(--ring) }

@@ -5,19 +5,15 @@
 .intro a:hover { text-decoration: underline; }
 h1 { margin-right: auto; font-size: clamp(30px, 3vw, 38px); letter-spacing: -.04em; }
 h2 { font-size: 21px; }
-.columns { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
+.columns { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 24px; align-items: start; }
 .routes, .suppliers { overflow: hidden; background: var(--panel); border-radius: var(--r-l); box-shadow: var(--shade-s); }
 .routes { position: sticky; top: 80px; }
-.preview { position: relative; display: flex; align-items: center; padding: 24px 26px 34px; color: var(--on-pine); background: var(--pine); overflow: hidden; gap: 14px; }
-.preview::after { content: ""; position: absolute; inset: auto 0 0; height: 10px; background: repeating-linear-gradient(90deg, var(--on-pine-soft) 0 1px, transparent 1px 8px); opacity: .42; }
-#chosen { color: var(--on-pine-soft); font-size: 13px; font-variant-numeric: tabular-nums; }
-.film { display: flex; position: absolute; right: -20px; gap: 4px; transform: rotate(-7deg); padding: 4px 0; border-block: 2px dashed var(--on-pine-soft); }
-.film i { width: 52px; height: 42px; border-radius: 2px; background: url("/static/sample/train.jpg") 48% 56% / cover; }
-.film i:nth-child(2) { background-size: 170%; }
-.film i:nth-child(3) { background-size: 235%; }
+.preview { display: flex; align-items: center; justify-content: space-between; padding: 22px 24px 0; gap: 14px; }
+#chosen { color: var(--soft); font: 14px var(--font); font-variant-numeric: tabular-nums; }
 #notice, .empty { display: block; font-size: var(--t-xs); color: var(--soft); padding: 17px 24px; border-top: 1px solid var(--line); }
 #notice { color: var(--ring); }
 .directory { min-width: 0; display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+.directory > section { background: var(--panel); padding: clamp(14px, 1.6vw, 24px); box-shadow: var(--shade-s); border-radius: var(--r-l); }
 .directory-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 10px; margin-bottom: 14px; }
 .directory-heading .main { grid-column: 2; grid-row: 1 / 3; padding: 0 14px; min-height: 38px; font-size: 14px; }
 .directory-heading p { grid-column: 1; }
@@ -29,7 +25,6 @@ h2 { font-size: 21px; }
   .directory-heading p { grid-column: 1 / -1; }
 }
 @media(max-width:1080px) {
-  .film i { width: 38px; }
   .preview { padding-left: 18px; }
 }
 @media(max-width:920px) {
@@ -56,10 +51,8 @@ h2 { font-size: 21px; }
   .intro a { font-size: 13px; }
   .intro .icon { display: none; }
   #model-picks { gap: 14px; padding: 16px; }
-  .preview { gap: 9px; padding: 16px 16px 24px; }
+  .preview { gap: 9px; padding: 16px 16px 0; }
   .preview h2, h2 { font-size: 18px; }
-  .film i { width: 33px; height: 33px; }
   #notice { padding: 14px 16px; }
   .quiet { padding-inline: 6px; }
 }
-@media(max-width:365px) { .film { display:none; } }

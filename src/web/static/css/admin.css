@@ -1,5 +1,5 @@
 /* 管理页。颜色和按钮沿用 base.css。从上到下：概况、三张设置卡、接口、任务。 */
-.admin { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; max-width: 1480px; margin: 0 auto; padding: 8px var(--gutter) 64px; }
+.admin { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; max-width: 1480px; margin: 0 auto; padding: 24px var(--gutter) 64px; }
 .admin > .notice, .stats, .tasks { grid-column: 1 / -1; margin: 0; }
 .oops { background: var(--light-wash); color: var(--bad); font-weight: 500; }
 
@@ -7,7 +7,7 @@
 .stats div { padding: 16px 22px 14px; }
 .stats div + div { box-shadow: inset 1px 0 var(--lift); }
 .stats dt { color: var(--on-pine-soft); font-size: var(--t-xs); }
-.stats dd { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.stats dd { margin: 0; font-family: var(--folio); font-size: 32px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .stats dd small { margin-left: 6px; color: var(--on-pine-soft); font-size: var(--t-xs); font-weight: 400; }
 
 .card { min-width: 0; border-radius: var(--r-l); background: var(--panel); box-shadow: var(--shade-s); overflow: hidden; }
@@ -77,6 +77,11 @@
 .pill.done { background: var(--sky); color: var(--on-sky); }
 .why { display: -webkit-box; margin-top: 4px; overflow: hidden; color: var(--bad); font-size: var(--t-xs); line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
+/* 成员列表较长时，将两张较短的设置卡叠放在左列。 */
+@media (min-width: 861px) {
+  .side:has(#member-list li:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .side:has(#member-list li:nth-child(4)) .card:last-child { grid-area: 1 / 2 / span 2; }
+}
 @media (max-width: 1000px) {
   .side { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .side .card:last-child { grid-column: 1 / -1; }

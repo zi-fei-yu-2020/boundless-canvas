@@ -19,20 +19,20 @@
 #ed-art[data-tool=outpaint]:active { cursor: grabbing; }
 #ed-art[data-tool=outpaint] #ed-original { outline: 1px dashed var(--sky); }
 #ed-view { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 8px; font-size: var(--t-s); }
-#ed-view button { min-height: 38px; min-width: 40px; padding: 0 8px; background: var(--night-well); border-radius: 9px; }
+#ed-view button { min-height: 38px; min-width: 40px; padding: 0 8px; background: var(--night-well); border-radius: var(--r-m); }
 #ed-view button:hover:not(:disabled), #ed-view [aria-pressed=true] { background: var(--night-well-deep); }
 #ed-view #ed-compare { margin-left: 10px; padding-inline: 14px; }
 #ed-form { grid-area: controls; padding: 20px; min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: 20px; }
 #ed-controls { display: grid; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; grid-template-columns: minmax(0,1fr); }
 #ed-controls > div, .ed-submit { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); }
 #ed-controls #ed-modes { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
-#ed-modes button, .ed-row button { background: var(--well); color: var(--ink); border-radius: 10px; min-height: 40px; font-size: var(--t-s); }
+#ed-modes button, .ed-row button { background: var(--well); color: var(--ink); border-radius: var(--r-m); min-height: 40px; font-size: var(--t-s); }
 #ed-modes [aria-pressed=true], .ed-row [aria-pressed=true] { color: var(--on-pine); background: var(--pine); font-weight: 600; }
 #editor button:disabled { opacity: .48; }
 #ed-form label { font-size: var(--t-s); font-weight: 600; }
 #ed-form output { float: right; color: var(--soft); font-weight: 400; }
 #ed-form select { width: 100%; }
-#ed-form textarea { width: 100%; min-width: 0; font-size: 16px; padding: 10px; background: var(--well); color: var(--ink); border: 0; border-radius: 12px; }
+#ed-form textarea { width: 100%; min-width: 0; font-size: 16px; padding: 10px; background: var(--well); color: var(--ink); border: 0; border-radius: var(--r-m); }
 #ed-prompt { resize: vertical; min-height: 88px; }
 #ed-form input[type=range] { width: 100%; accent-color: var(--ring); height: 28px; }
 #ed-form .ed-row { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; }

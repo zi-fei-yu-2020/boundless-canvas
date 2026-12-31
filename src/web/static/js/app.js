@@ -1,5 +1,5 @@
 "use strict";
-// 创作页。公共函数在 common.js。左边是要求，右边是进行中和做好的，点开一条进入大图查看。
+// 创作页。公共函数在 common.js。桌面创作台在作品右侧，窄屏优先显示创作表单。
 let picked = null;          // {url, ratio, file} 或 {url, ratio, from}
 let refs = [];              // 参考图 [{url, blob}]，顺序就是编号
 let frameChoice = "", videoRatio = "", reading = 0;
@@ -592,10 +592,10 @@ function drawSpotlight(next = false) {
   const area = $("idle-preview");
   area.hidden = !$("live").hidden;
   if (area.hidden) return;
-  const playable = works().filter((j) => j.status === "done" && j.video);
+  const all = works(), playable = all.filter((j) => j.status === "done" && j.video);
   const samples = $("examples").querySelectorAll("[data-src]");
   const count = playable.length || samples.length;
-  const key = JSON.stringify(playable.map((j) => [j.id, j.actual_seconds]));
+  const key = JSON.stringify(playable.map((j) => [all.indexOf(j), j.id, j.actual_seconds]));
   if (key !== highlightKey) highlightIndex = 0;
   else if (next) highlightIndex = (highlightIndex + 1) % count;
   else return;
@@ -604,7 +604,10 @@ function drawSpotlight(next = false) {
   const job = playable[highlightIndex], sample = samples[highlightIndex];
   const open = job ? () => look(job.id, true) : () => sample.click();
   const title = job ? "预览作品" : "使用示例";
+  const position = job ? all.indexOf(job) : highlightIndex;
+  $("idle-index").textContent = "Nº " + String(position + 1).padStart(2, "0");
   $("idle-title").textContent = job ? "作品回顾" : "灵感示例";
+  $("idle-cover").classList.toggle("playable", !!job);
   $("idle-cover").ariaLabel = title;
   $("idle-cover").onclick = open;
   $("idle-image").src = job ? media(job, "frame") : sample.dataset.src;

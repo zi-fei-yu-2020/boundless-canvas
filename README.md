@@ -7,8 +7,8 @@
 **可以自己部署的 AI 影像创作平台**<br>
 从一句创意到剧本、分镜、图片和视频，最后连播并导出成片
 
-[![最新版本](https://img.shields.io/github/v/release/zi-fei-yu-2020/boundless-canvas?label=版本&color=16302c)](https://github.com/zi-fei-yu-2020/boundless-canvas/releases)
-[![开源协议 MIT](https://img.shields.io/badge/协议-MIT-d73f17)](LICENSE)
+[![最新版本](https://img.shields.io/github/v/release/zi-fei-yu-2020/boundless-canvas?label=版本&color=173eaf)](https://github.com/zi-fei-yu-2020/boundless-canvas/releases)
+[![开源协议 MIT](https://img.shields.io/badge/协议-MIT-e65e45)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab?logo=python&logoColor=white)](#windows-本地预览)
 [![Docker 镜像](https://img.shields.io/badge/Docker-ghcr.io-2496ed?logo=docker&logoColor=white)](#docker-compose)
 
@@ -29,17 +29,6 @@
 | **管理后台** | 用户授权、每日额度与预算、用量明细和全站任务 |
 
 填写接口地址和密钥，选择模型，系统自动匹配文字、图片和视频的调用方式。支持墨行媒体任务、MiniMax H3 网关、JSON 视频任务、Grok Imagine 和 Seedance 方舟。
-
-录屏中的两段列车视频由 MiniMax H3 Time 生成。
-
-## 完整操作录屏
-
-https://github.com/user-attachments/assets/f8628ac0-dbfe-48d3-bb9a-ca83527ce2eb
-
-全长 13 分 29 秒，无声。录屏保留了旧版界面，下方截图来自当前版本。
-
-- **跳到章节**：[00:51 创作页生成](https://cdn.jsdelivr.net/gh/zi-fei-yu-2020/boundless-canvas@a0bec76a74ab7ee641c5abf659ba9f01ccb7eea6/docs/demo/site-tour.mp4#t=51) · [05:42 用户管理](https://cdn.jsdelivr.net/gh/zi-fei-yu-2020/boundless-canvas@a0bec76a74ab7ee641c5abf659ba9f01ccb7eea6/docs/demo/site-tour.mp4#t=342) · [07:08 个人接口与画布续拍](https://cdn.jsdelivr.net/gh/zi-fei-yu-2020/boundless-canvas@a0bec76a74ab7ee641c5abf659ba9f01ccb7eea6/docs/demo/site-tour.mp4#t=428)
-- **其他方式**：[在浏览器中单独播放](https://cdn.jsdelivr.net/gh/zi-fei-yu-2020/boundless-canvas@a0bec76a74ab7ee641c5abf659ba9f01ccb7eea6/docs/demo/site-tour.mp4) · [下载原画质 WebM（约 76 MB）](https://raw.githubusercontent.com/zi-fei-yu-2020/boundless-canvas/a0bec76a74ab7ee641c5abf659ba9f01ccb7eea6/docs/demo/site-tour.webm)
 
 <details>
 <summary><b>展开完整目录</b></summary>
@@ -80,7 +69,7 @@ cd boundless-canvas
 powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 ```
 
-首次启动会创建虚拟环境并安装依赖，完成后在浏览器中打开 <http://127.0.0.1:18017>。
+首次启动会创建虚拟环境并安装依赖，完成后在浏览器中打开 `http://127.0.0.1:18017`。
 
 测试用户名和随机密码保存在 `work/local/config.json` 中。标有 `"admin": true` 的账号可以进入管理后台。
 
@@ -102,7 +91,7 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
    docker compose up -d --no-build
    ```
 
-4. 在浏览器中打开 <http://127.0.0.1:18117>，使用 `config.json` 中的用户名和密码登录。
+4. 在浏览器中打开 `http://127.0.0.1:18117`，使用 `config.json` 中的用户名和密码登录。
 
 公网部署、HTTPS、数据卷备份和升级步骤见 [部署指南](deploy/README.md)。
 
@@ -117,7 +106,7 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 
 ![电脑端登录页，密码框右侧有眼睛图标](docs/screenshots/sign-in.png)
 
-默认开放注册，无需邀请码。注册后会进入「我的配置」。新注册的用户默认没有共享接口权限。
+默认开放注册，无需邀请码。注册后会进入「我的配置」。新账号的共享接口权限和额度由管理员在「用户管理」中设置。
 
 <details>
 <summary>查看手机注册页</summary>
@@ -130,7 +119,9 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 
 ### 创作页
 
-视频和图片各自保留草稿。点「素材库」右侧的「清空」并确认，即可移除当前草稿中的图片和文字。模型和生成参数会保留，已提交的任务和已有作品不受影响。
+电脑上，左侧浏览作品，右侧使用创作台。手机上，创作台在前，向下滚动即可查看作品。图片和视频各自保留草稿，每页显示六件作品。
+
+点画面描述下方的「清空」并确认，即可移除当前草稿中的素材和文字。模型和生成参数会保留，已提交的任务和已有作品不受影响。
 
 #### 视频创作
 
@@ -140,13 +131,13 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 
 空闲时，「作品回顾」会展示当前页可播放的作品，可以换一个预览，也可以点「改一改」复用首帧和提示词。没有可播放作品时会展示可直接套用的示例。
 
-![视频创作页，左侧以海边电车为首帧，右侧显示作品回顾、六条视频和底部分页](docs/screenshots/create.png)
+![视频创作页，左侧显示作品回顾和六条视频，右侧创作台以海边电车为首帧](docs/screenshots/create.png)
 
 <details>
 <summary>查看手机端作品列表</summary>
 
 <p align="center">
-  <img src="docs/screenshots/create-mobile.png" width="320" alt="手机创作页，作品每行三条，每页六条，底部翻页">
+  <img src="docs/screenshots/create-mobile.png" width="320" alt="手机创作页，作品每行三条，每页六条">
 </p>
 
 </details>
@@ -155,14 +146,14 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 
 切换到「图片」，选择模型，直接写描述即可文生图。添加一张原图后进入图生图，再加参考图就进入多图编辑。可以连续提交不同的图片任务，刷新页面后仍能在「正在做」查看进度。图片编辑器支持局部重绘、扩图、去背景和本地放大。打开图片后，点「用作视频首帧」即可转到视频创作。
 
-![图片作品中的海岸电车分镜、纸船局部重绘、扩图和去背景结果](docs/screenshots/images.png)
+![图片创作页，左侧展示海岸电车和纸船作品，右侧可输入画面描述并上传参考图](docs/screenshots/images.png)
 
 <details>
 <summary>查看图生图和素材库</summary>
 
 为原图添加傍晚的蓝紫色天空和桥上的灯光。新版本保存后仍能查看原图。
 
-![以白天的纸船为参考图，生成夜景版本](docs/screenshots/image-edit.png)
+![以白天的纸船为原图，在图生图创作台填写夜景修改要求](docs/screenshots/image-edit.png)
 
 将参考图和文字存为场景设定，后续镜头就能继续使用。修改设定时，已经放进画布的版本会保留。
 
@@ -179,7 +170,7 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 
 手机上只能查看和连播。
 
-![自由画布中两段纸船视频由中间的尾帧衔接，自由故事条已导出两段视频](docs/screenshots/board.png)
+![自由画布中的三段海岸电车视频，下方故事条可调整顺序、连播和导出](docs/screenshots/board.png)
 
 ### 分镜工作台
 
@@ -189,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 
 选中镜头后，可以编辑景别、运镜和声音，在项目或单镜设置中指定清晰度。点「预览生视频」可以为这一次生成调整清晰度并核对费用。单镜首次生成的图片或视频会自动采用，后续版本保留在候选区。每镜都选好后即可连播和导出，分镜时间线与自由故事条分别保存。
 
-![海岸电车分镜工作台，左侧列出三镜，中间预览采用版，右侧编辑镜头，下方可下载成片](docs/screenshots/shots.png)
+![海岸电车分镜工作台，左侧列出三镜，中间预览采用版，右侧编辑镜头，下方可连播和导出分镜](docs/screenshots/shots.png)
 
 <details>
 <summary>查看批量生成和尾帧衔接</summary>
@@ -200,7 +191,7 @@ powershell -ExecutionPolicy Bypass -File .\run_local.ps1
 
 ![纸船三镜批量计划，第 2 镜等待第 1 镜尾帧](docs/screenshots/batch.png)
 
-![纸船分镜时间线，已采用三镜，设定十八秒，实际片长十八点一三秒](docs/screenshots/shots-tail.png)
+![纸船分镜时间线，已采用三镜，每镜六秒，合计十八秒](docs/screenshots/shots-tail.png)
 
 </details>
 
@@ -413,7 +404,7 @@ Content-Type: application/json
 | `src/boards.py`、`src/board_shots.py`、`src/shot_batches.py` | 画布、分镜和批次 |
 | [`src/web/`](src/web/) | 前端页面，样式和脚本分别位于 `static/css/` 和 `static/js/` |
 | [`tests/`](tests/) | 自动化测试 |
-| [`docs/`](docs/) | [演示录像](docs/demo/)和[页面截图](docs/screenshots/) |
+| [`docs/`](docs/) | [页面截图](docs/screenshots/)和[版本说明](docs/releases/) |
 | `work/` | 本机配置和验证数据，不进入 Git 和 Docker 镜像。默认预览实例在 `work/local/`，可用 `H3_DEV_HOME` 指定独立实例 |
 
 在仓库根目录运行测试，依赖安装见 [部署指南](deploy/README.md)。

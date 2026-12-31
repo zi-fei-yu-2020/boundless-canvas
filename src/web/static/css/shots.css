@@ -1,14 +1,14 @@
 /* 切换分镜时保留自由画布的视野、卡片和滚动位置。 */
-.view-tabs { display:flex; gap:2px; padding:4px; background:var(--well); border-radius:12px; flex:none }
-.view-tabs button { border-radius:9px; min-height:32px; padding:0 12px; color:var(--soft); font-size:14px }
-.view-tabs [aria-pressed=true] { color:var(--ring); font-weight:600; background:var(--panel); box-shadow:var(--shade-s) }
+.view-tabs { display:flex; flex:none; border-bottom:1px solid var(--stroke) }
+.view-tabs button { min-height:36px; padding:0 12px; color:var(--soft); font-size:14px }
+.view-tabs [aria-pressed=true] { color:var(--ring); font-weight:600; box-shadow: inset 0 -2px var(--ring) }
 .in-shots .space,.in-shots .story { visibility:hidden; pointer-events:none }
 .in-shots .toast { visibility:visible; position:fixed; z-index:32 }
 .in-shots .bar { background:var(--paper) }
-#shot-desk { position:fixed; inset:64px 0 0; display:grid; grid-template-columns:minmax(184px,18vw) minmax(0,1fr) clamp(292px,26vw,410px); grid-template-rows:minmax(0,1fr) 122px; gap:16px; padding:0 18px }
+#shot-desk { position:fixed; inset:calc(78px + var(--context)) 0 0; display:grid; grid-template-columns:minmax(184px,18vw) minmax(0,1fr) clamp(292px,26vw,410px); grid-template-rows:minmax(0,1fr) 122px; gap:16px; padding:0 18px }
 #shot-desk h2 { font-size:18px }
 #shot-desk :is(button,a) { font-size:14px }
-#shot-desk :is(.calm,.main) { min-height:36px; padding:0 12px; border-radius:10px }
+#shot-desk :is(.calm,.main) { min-height:36px; padding:0 12px; border-radius:var(--r-m) }
 #shot-desk button:disabled { opacity:.55 }
 .sh-line { display:flex; align-items:center; justify-content:space-between; gap:8px }
 .sh-note,#sh-count,#sh-saved { font-size:13px; color:var(--soft); font-weight:400 }
@@ -16,15 +16,15 @@
 .shot-list header,#sh-detail header,#sh-center header { padding:14px 16px; min-height:62px; border-bottom:1px solid var(--line) }
 #sh-rows,#sh-fields { overflow-y:auto; flex:1; padding:12px; scrollbar-width:thin }
 #sh-rows h3 { margin:12px 6px 8px; color:var(--soft); font-size:13px }
-.sh-row { display:flex; align-items:center; gap:10px; width:100%; padding:12px 10px; text-align:left; border-radius:12px }
-.sh-row[aria-current=true] { background:var(--pine); color:var(--on-pine) }
+.sh-row { display:flex; align-items:center; gap:10px; width:100%; padding:12px 10px; text-align:left; border-radius:var(--r-m) }
+.sh-row[aria-current=true] { background:var(--light-wash); color:var(--ring); box-shadow:inset 3px 0 var(--ring) }
 .sh-row:hover:not([aria-current=true]) { background:var(--well) }
-.sh-row strong { font-size:18px; font-variant-numeric:tabular-nums; font-weight:500; opacity:.8 }
+.sh-row strong { font:italic 20px var(--folio); font-variant-numeric:tabular-nums; font-weight:500; opacity:.8 }
 .sh-row span { min-width:0 }
 .sh-row b,.sh-row small,#sh-heading { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .sh-row small { opacity:.78; margin-top:3px }
 .sh-tools,.sh-submit { border-top:1px solid var(--line); padding:10px; gap:2px }
-.sh-tools button { flex:auto; padding:8px 2px; white-space:nowrap; border-radius:8px }
+.sh-tools button { flex:auto; padding:8px 2px; white-space:nowrap; border-radius:var(--r-m) }
 .sh-tools button:hover { background:var(--well) }
 .sh-submit { gap:8px }
 .sh-submit button { flex:1 }
@@ -40,21 +40,21 @@
 .sh-empty #sh-center { grid-column:2/-1 }
 .sh-empty #sh-visual { background:var(--pine) }
 #shot-desk.sh-empty .sh-placeholder h2 { font-size:28px }
-#sh-warning,#sh-conflict { border-radius:10px; background:var(--note); color:var(--on-note); padding:10px 14px; font-size:14px }
+#sh-warning,#sh-conflict { border-radius:var(--r-m); background:var(--note); color:var(--on-note); padding:10px 14px; font-size:14px }
 #sh-conflict { display:flex; gap:10px; align-items:center; position:fixed; z-index:60; left:50%; top:64px; transform:translateX(-50%); width:max-content; max-width:96vw; box-shadow:var(--shade) }
 #sh-actions { justify-content:start; flex-wrap:wrap; gap:7px }
 #sh-actions .calm { background:var(--panel) }
 #sh-versions { display:grid; grid-template-columns:minmax(0,1fr); gap:6px }
 .sh-strip { display:flex; gap:9px; align-items:center; min-height:58px; overflow-x:auto; padding:3px }
 .sh-strip strong { flex:none; font-size:13px; color:var(--soft) }
-.sh-take,#sh-reel button { flex:none; position:relative; width:86px; height:53px; color:var(--on-scrim); border-radius:8px; overflow:hidden; background:var(--night-well) }
+.sh-take,#sh-reel button { flex:none; position:relative; width:86px; height:53px; color:var(--on-scrim); border-radius:var(--r-m); overflow:hidden; background:var(--night-well) }
 .sh-take img,#sh-reel img { object-fit:cover }
 .sh-take span,#sh-reel b { position:absolute; left:4px; top:4px; padding:1px 5px; background:var(--scrim); color:var(--on-scrim); font-size:11px; border-radius:6px }
 .sh-take[aria-pressed=true],#sh-reel [aria-current=true] { outline:2px solid var(--light); outline-offset:1px }
 #sh-fields { display:grid; align-content:start; gap:12px; grid-template-columns:minmax(0,1fr); padding:16px }
 #sh-fields label,#sh-fields strong,#sh-fields summary { display:grid; gap:5px; min-width:0; font-size:13px; font-weight:600 }
 #sh-fields select { width:100% }
-#sh-fields :is(input,textarea) { background:var(--paper); border:1px solid var(--line); border-radius:9px; font-size:14px; padding:8px 10px; min-width:0; width:100%; font-weight:400; resize:vertical }
+#sh-fields :is(input,textarea) { background:var(--paper); border:1px solid var(--line); border-radius:var(--r-m); font-size:14px; padding:8px 10px; min-width:0; width:100%; font-weight:400; resize:vertical }
 #sh-fields details label { margin:10px 0 }
 #sh-fields summary { display:list-item; cursor:pointer }
 #sh-fields .quiet { justify-self:start; font-weight:500; font-size:13px; color:var(--ring) }
@@ -62,21 +62,21 @@
 .sh-inputs { display:flex; gap:4px; flex-wrap:wrap }
 .sh-inputs .quiet { background:var(--well); max-width:100%; overflow:hidden; text-overflow:ellipsis }
 .sh-inputs:empty { display:none }
-.sh-timeline { margin-inline:-18px; grid-column:1/-1; background:var(--pine); color:var(--on-pine); display:grid; grid-template-columns:168px minmax(0,1fr) auto; align-items:center; gap:24px; padding:12px 24px }
-#sh-duration,#sh-export p { max-height:56px; overflow:auto; font-size:13px; color:var(--on-pine-soft) }
+.sh-timeline { margin-inline:-18px; grid-column:1/-1; background:var(--panel); border-top:1px solid var(--stroke); display:grid; grid-template-columns:168px minmax(0,1fr) auto; align-items:center; gap:24px; padding:12px 24px }
+#sh-duration,#sh-export p { max-height:56px; overflow:auto; font-size:13px; color:var(--soft) }
 #sh-duration { white-space:pre-line }
 #sh-reel { display:flex; gap:12px; overflow-x:auto; padding:6px }
 #sh-reel button { height:72px; width:112px }
 #sh-export { display:flex; gap:8px; max-width:272px; flex-wrap:wrap }
 #sh-send,#sh-body { display:grid; gap:14px; grid-template-columns:minmax(0,1fr) }
 .sh-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px }
-.sh-pick { background:var(--paper); border-radius:10px; overflow:hidden; padding-bottom:8px }
+.sh-pick { background:var(--paper); border-radius:var(--r-m); overflow:hidden; padding-bottom:8px }
 .sh-pick img,.sh-pick strong { height:110px; object-fit:contain; margin-bottom:6px }
 .sh-pick strong { display:grid; place-items:center; padding:8px; overflow-wrap:anywhere; overflow:hidden }
-#sh-composed { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--paper); padding:14px; border-radius:10px }
+#sh-composed { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--paper); padding:14px; border-radius:var(--r-m) }
 .sh-options { display:flex; gap:8px; flex-wrap:wrap }
 #sh-error { color:var(--bad) }
-.sh-badge { position:absolute; bottom:8px; left:8px; background:var(--pine); color:var(--on-pine); border-radius:10px; font-size:12px; max-width:80%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; padding:2px 8px }
+.sh-badge { position:absolute; bottom:8px; left:8px; background:var(--pine); color:var(--on-pine); border-radius:var(--r-m); font-size:12px; max-width:80%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; padding:2px 8px }
 .card:not(.photo) .sh-badge { bottom:66px; right:8px; left:auto }
 @media (max-width:1200px) {
   #shot-desk { grid-template-columns:178px minmax(0,1fr) 287px; padding:0 10px; gap:10px }

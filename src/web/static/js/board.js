@@ -1068,7 +1068,9 @@ async function drawSmall() {
   pick.value = board.id;
   pick.onchange = guard(() => openBoard(pick.value));
   const thumbs = el("div", { className: "small-clips" }, ...clips.map((c) => {
-    const node = el("button", { type: "button", ariaLabel: "看：" + jobOf(c).prompt.slice(0, 40) }, el("img", { src: picture(c), alt: "" }));
+    const caption = brief(jobOf(c).prompt) || "视频作品";
+    const node = el("button", { type: "button", ariaLabel: "看：" + caption.slice(0, 40) },
+      el("span", { textContent: caption }), icon("play"), el("img", { src: picture(c), alt: "" }));
     node.onclick = () => look([c]);
     return node;
   }));

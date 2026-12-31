@@ -12,46 +12,46 @@ html:has(.ct[open]) { overflow: hidden; }
 .ct-pair:has(>label[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .ct label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
 .ct select { width: 100%; }
-.ct :is(input, textarea) { min-width: 0; width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 16px; font-weight: 400; text-overflow: ellipsis; }
+.ct :is(input, textarea) { min-width: 0; width: 100%; padding: 10px 12px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 16px; font-weight: 400; text-overflow: ellipsis; }
 .ct textarea { resize: vertical; line-height: 1.6; }
 .ct button, .ct a { font-size: 14px; }
 .ct .ct-close { font-size: 28px; width: 40px; height: 40px; line-height: 1; }
 .ct button:disabled { opacity: .58; }
 .ct-note { color: var(--soft); font-size: 13px; }
 #visual-label { grid-template-columns: 84px 1fr; align-items: center; font-weight: 400; color: var(--ring); }
-#assist-ref { height: 66px; object-fit: contain; border-radius: 8px; background: var(--well); }
+#assist-ref { height: 66px; object-fit: contain; border-radius: var(--r-m); background: var(--well); }
 #assist-result { display: grid; gap: 12px; }
 #draft-result { background: color-mix(in srgb,var(--sky) 30%,var(--panel)); }
-#image-result { max-height: 40dvh; width: 100%; object-fit: contain; border-radius: 12px; }
+#image-result { max-height: 40dvh; width: 100%; object-fit: contain; border-radius: var(--r-m); }
 #assist-status, #lib-status { font-size: 14px; color: var(--ring); }
 #lib-status.bad { color: var(--bad); }
 #lib-status:empty, #lib-origin:empty { display: none; }
 #materials { width: min(1110px, 95vw); }
 #lib-browser, #lib-form, .lib-fields, #lib-art { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-content: start; }
 #lib-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-#lib-tabs button, #lib-starred { padding: 8px 14px; color: var(--soft); border-radius: 10px; }
+#lib-tabs button, #lib-starred { padding: 8px 14px; color: var(--soft); border-radius: var(--r-m); }
 #lib-tabs [aria-pressed=true], #lib-starred[aria-pressed=true] { color: var(--on-pine); background: var(--pine); font-weight: 600; }
 #lib-starred { background: var(--well); }
 .lib-filters { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2,minmax(0,1fr)) auto; gap: 8px; }
 #lib-grid { display: grid; gap: 14px; grid-template-columns: repeat(4,minmax(0, 1fr)); }
 .lib-item { min-width: 0; position: relative; }
-.lib-open { width: 100%; text-align: left; border-radius: 12px; overflow: hidden; background: var(--paper); padding-bottom: 10px; }
+.lib-open { width: 100%; text-align: left; border-radius: var(--r-m); overflow: hidden; background: var(--paper); padding-bottom: 10px; }
 .lib-open:hover { box-shadow: 0 0 0 2px var(--ring); }
 .lib-open img, .lib-letter { width: 100%; height: auto; aspect-ratio: 16/10; object-fit: cover; }
 .lib-letter { display: grid; place-items: center; background: var(--sky); color: var(--on-sky); font-size: 42px; }
 .lib-open :is(strong,small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 8px 10px 0; }
 .lib-open small { margin-top: 3px; color: var(--soft); }
-.lib-star, .lib-type { position: absolute; background: var(--scrim); color: var(--on-scrim); top: 8px; border-radius: 20px; }
+.lib-star, .lib-type { position: absolute; background: var(--scrim); color: var(--on-scrim); top: 8px; border-radius: var(--r-m); }
 .lib-type { left: 8px; padding: 3px 10px; font-size: 12px; }
 .ct .lib-star { right: 8px; width: 34px; height: 34px; font-size: 20px; }
 #lib-pages { justify-content: center; }
 #lib-back { justify-self: start; }
 .lib-columns { display: grid; gap: 24px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-#lib-image, #lib-video { height: auto; max-height: 55vh; object-fit: contain; border-radius: 14px; background: var(--night); }
+#lib-image, #lib-video { height: auto; max-height: 55vh; object-fit: contain; border-radius: var(--r-m); background: var(--night); }
 #lib-refs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
 #lib-refs:empty { display: none; }
 #lib-refs div { position: relative; }
-#lib-refs img { aspect-ratio: 1; height: auto; object-fit: cover; border-radius: 12px; }
+#lib-refs img { aspect-ratio: 1; height: auto; object-fit: cover; border-radius: var(--r-m); }
 #lib-refs button:first-of-type { position: absolute; right: 4px; top: 4px; background: var(--scrim); color: var(--on-scrim); width: 32px; height: 32px; border-radius: 50%; font-size: 20px; }
 #lib-refs button:last-of-type { width: 100%; min-height: 32px; color: var(--ring); }
 #lib-origin { max-height: 140px; overflow: auto; white-space: pre-wrap; font-size: var(--t-s); overflow-wrap: anywhere; }

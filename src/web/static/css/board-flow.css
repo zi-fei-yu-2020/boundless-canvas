@@ -3,7 +3,7 @@
 .flow-card .face strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flow-card .face p { font-size: 14px; line-height: 1.55; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
 .flow-card .flow-thumbs { display: flex; gap: 6px; }
-.flow-card .face .flow-thumbs img { width: 48px; height: 44px; border-radius: 7px; object-fit: cover; }
+.flow-card .face .flow-thumbs img { width: 48px; height: 44px; border-radius: var(--r-m); object-fit: cover; }
 .flow-generate .face { border-color: var(--light); background: var(--pine); color: var(--on-pine); }
 .flow-generate .face p { color: var(--on-pine-soft); }
 .flow-character .face { border-color: var(--butter); }
@@ -15,7 +15,7 @@
 .flow-port.output:hover, .flow-wiring .flow-port.input { border-color: var(--light); background: var(--butter); }
 .edges .flow-wire { stroke: var(--ring); stroke-dasharray: 9 6; opacity: .86; }
 .edges .flow-bound { fill: color-mix(in srgb, var(--sky) 18%, transparent); stroke: var(--ring); stroke-dasharray: 7 6; }
-.flow-group { position: absolute; top: -32px; left: 0; height: 25px; padding: 0 10px; border-radius: 8px; color: var(--on-pine); background: var(--pine); font-size: 13px; }
+.flow-group { position: absolute; top: -32px; left: 0; height: 25px; padding: 0 10px; border-radius: var(--r-m); color: var(--on-pine); background: var(--pine); font-size: 13px; }
 #flow-dialog { width: min(94vw,640px); }
 #flow-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
 .flow-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -26,16 +26,16 @@
 .flow-choice[data-type=generate] small { color: var(--on-pine-soft); }
 .flow-hint { color: var(--soft); line-height: 1.6; font-size: 14px; overflow-wrap: anywhere; }
 .flow-inputs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.flow-inputs div { display: flex; justify-content: space-between; align-items: center; background: var(--well); padding-left: 10px; border-radius: 8px; min-height: 32px; }
+.flow-inputs div { display: flex; justify-content: space-between; align-items: center; background: var(--well); padding-left: 10px; border-radius: var(--r-m); min-height: 32px; }
 .flow-inputs span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .flow-inputs button { font-size: 13px; }
 .flow-cast, .flow-refs { display: flex; flex-wrap: wrap; gap: 12px; }
 .flow-cast:empty { display: none; }
 .ct .flow-cast label { display: flex; gap: 8px; align-items: center; }
 .ct .flow-cast input { width: 18px; height: 18px; accent-color: var(--ring); }
-.flow-refs img { width: 92px; height: 72px; object-fit: contain; border-radius: 8px; background: var(--well); }
+.flow-refs img { width: 92px; height: 72px; object-fit: contain; border-radius: var(--r-m); background: var(--well); }
 .flow-refs figcaption { font-size: 13px; color: var(--soft); }
-#flow-composed { white-space: pre-wrap; background: var(--paper); padding: 14px; border-radius: 12px; overflow-wrap: anywhere; max-height: 42vh; overflow: auto; }
+#flow-composed { white-space: pre-wrap; background: var(--paper); padding: 14px; border-radius: var(--r-m); overflow-wrap: anywhere; max-height: 42vh; overflow: auto; }
 #flow-error, .flow-bad { color: var(--bad); }
 .dock:not(.write) { max-width: 94vw; flex-wrap: wrap; }
 @media (max-width: 1160px) {

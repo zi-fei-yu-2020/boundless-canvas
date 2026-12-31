@@ -26,26 +26,28 @@
 <header class="bar">
   <a class="brand" href="/"><img src="/static/icon.svg" alt="">无界画布</a>
   <nav class="tabs" aria-label="页面"><a href="/">创作</a><a href="/board" aria-current="page">画布</a><a href="/my-config">我的配置</a><a href="/admin" data-admin hidden>管理</a></nav>
-  <details class="menu" id="menu">
-    <summary title="换一张画布、改名或新建"><span id="board-name">画布</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#down-s"/></svg></summary>
-    <div class="sheet">
-      <section id="board-switch" hidden>
-        <h2>切换画布</h2>
-        <div id="board-list"></div>
-      </section>
-      <button type="button" class="calm" id="board-new">新建空白画布</button>
-      <button type="button" class="calm" id="new-idea">从创意新建</button>
-      <button type="button" class="calm" id="new-import">导入剧本新建</button>
-      <label for="rename">当前画布 <span>点击名称可修改</span></label>
-      <input id="rename" maxlength="40" autocomplete="off">
-      <button type="button" class="quiet danger" id="board-delete">删除当前画布</button>
+  <div class="board-context">
+    <details class="menu" id="menu">
+      <summary title="换一张画布、改名或新建"><span id="board-name">画布</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#down-s"/></svg></summary>
+      <div class="sheet">
+        <section id="board-switch" hidden>
+          <h2>切换画布</h2>
+          <div id="board-list"></div>
+        </section>
+        <button type="button" class="calm" id="board-new">新建空白画布</button>
+        <button type="button" class="calm" id="new-idea">从创意新建</button>
+        <button type="button" class="calm" id="new-import">导入剧本新建</button>
+        <label for="rename">当前画布 <span>点击名称可修改</span></label>
+        <input id="rename" maxlength="40" autocomplete="off">
+        <button type="button" class="quiet danger" id="board-delete">删除当前画布</button>
+      </div>
+    </details>
+    <div class="view-tabs" role="group" aria-label="画布视图">
+      <button type="button" id="free-mode" aria-pressed="true">自由画布</button>
+      <button type="button" id="shot-mode" aria-pressed="false">分镜工作台</button>
     </div>
-  </details>
-  <div class="view-tabs" role="group" aria-label="画布视图">
-    <button type="button" id="free-mode" aria-pressed="true">自由画布</button>
-    <button type="button" id="shot-mode" aria-pressed="false">分镜工作台</button>
+    <p id="board-saved" role="status"></p>
   </div>
-  <p id="board-saved" role="status"></p>
   <p id="today"></p>
   <span id="me"></span>
   <button type="button" class="quiet" id="logout">退出</button>

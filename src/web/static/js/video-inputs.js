@@ -3,11 +3,11 @@
 const VideoInputs = (() => {
   const current = () => channelList().find(c => c.id === engine);
   const title = { first: "首帧", last: "尾帧", pair: "首尾帧", reference: "参考素材", text: "文生视频" };
-  // 供应商做分组标题，选项里先写能做什么，窄屏也看得到
+  // 供应商做分组标题，窄屏先显示模型名，同名保留服务商标识，后面附可用方式
   function label(m) {
     const name = m.short || m.name || m.model;
     const twin = channelList().some((c) => c.id !== m.id && (c.short || c.name) === name);
-    return videoFeatures(m) + " · " + name + (twin && m.supplier_name ? "（" + m.supplier_name + "）" : "");
+    return name + (twin && m.supplier_name ? "（" + m.supplier_name + "）" : "") + " · " + videoFeatures(m);
   }
   const options = (rows, value) => groupedOptions(rows, label, value);
   function modelSelect(select, refresh) {

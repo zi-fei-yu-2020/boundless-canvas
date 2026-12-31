@@ -24,22 +24,23 @@
     <h1>用户管理</h1>
     <button class="main" id="add" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>添加用户</button>
   </header>
-  <section class="gate" aria-label="注册设置">
-    <div class="still" aria-hidden="true"></div>
-    <div><h2>开放注册</h2><p id="policy">正在读取注册设置…</p></div>
-    <label class="toggle"><span id="gate-label"></span><input type="checkbox" role="switch" aria-label="开放注册" id="registration" disabled></label>
-  </section>
-  <section class="panel defaults" aria-labelledby="defaults-title">
-    <header>
-      <h2 id="defaults-title">新用户默认权限</h2>
-      <button class="calm" id="edit-defaults" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#edit"/></svg>编辑</button>
-    </header>
-    <div id="default-summary"></div>
-    <div class="apply-row">
-      <small id="default-note">仅对新注册和管理员新建的账号生效。</small>
-      <button class="link" id="apply-defaults" disabled>应用到已有用户 <span aria-hidden="true">→</span></button>
-    </div>
-  </section>
+  <div class="policies">
+    <section class="gate" aria-label="注册设置">
+      <div><h2>开放注册</h2><p id="policy">正在读取注册设置…</p></div>
+      <label class="toggle"><span id="gate-label"></span><input type="checkbox" role="switch" aria-label="开放注册" id="registration" disabled></label>
+    </section>
+    <section class="panel defaults" aria-labelledby="defaults-title">
+      <header>
+        <h2 id="defaults-title">新用户默认权限</h2>
+        <button class="calm" id="edit-defaults" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#edit"/></svg>编辑</button>
+      </header>
+      <div id="default-summary"></div>
+      <div class="apply-row">
+        <small id="default-note">仅对新注册和管理员新建的账号生效。</small>
+        <button class="link" id="apply-defaults" disabled>应用到已有用户 <span aria-hidden="true">→</span></button>
+      </div>
+    </section>
+  </div>
   <p id="feedback" role="status" hidden></p>
   <section class="panel directory" aria-label="用户列表">
     <header class="tools">

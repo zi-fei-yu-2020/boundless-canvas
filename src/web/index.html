@@ -34,54 +34,57 @@
   <p class="notice" id="offline" role="status" hidden></p>
 
   <form id="composer" class="make" novalidate aria-label="生成视频">
-    <div class="create-switch" role="group" aria-label="创作类型">
-      <button type="button" aria-pressed="true">视频</button>
-      <button type="button" id="to-pictures" aria-pressed="false">图片</button>
-    </div>
-    <div id="engine-box" hidden><select id="engines" class="video-select" aria-label="视频模型"></select></div>
-    <div class="film-inputs">
-      <div class="photo" id="photo">
-        <button type="button" class="slot" id="slot">
-          <span class="shot" id="shot"></span>
-          <span class="put"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#image"/></svg><strong>添加素材</strong><span>图片、视频或音频 · 可拖入或粘贴</span></span>
-          <span class="swap">换图</span>
-        </button>
-        <span class="film-role" id="first-role" hidden></span>
-        <button type="button" class="drop" id="drop" aria-label="移除图片" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button>
+    <div class="compose-fields">
+      <div class="studio-head">
+        <div class="studio-title">创作台 <em lang="en">Studio</em></div>
+        <div class="create-switch" role="group" aria-label="创作类型">
+          <button type="button" aria-pressed="true">视频</button>
+          <button type="button" id="to-pictures" aria-pressed="false">图片</button>
+        </div>
       </div>
-      <div class="refs" id="refs" role="group" aria-label="已添加的素材" hidden>
-        <div class="row" id="ref-row"></div>
-        <button type="button" class="more-refs" id="ref-add" aria-label="继续添加素材">＋ 添加素材</button>
+      <div id="engine-box" hidden><label for="engines">视频模型</label><select id="engines" class="video-select" aria-label="视频模型"></select></div>
+      <div class="field-title"><strong>参考素材</strong><button id="open-library" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#works"/></svg>素材库</button></div>
+      <div class="film-inputs">
+        <div class="photo" id="photo">
+          <button type="button" class="slot" id="slot">
+            <span class="shot" id="shot"></span>
+            <span class="put"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#image"/></svg><strong>添加素材</strong><span>图片、视频或音频 · 可拖入或粘贴</span></span>
+            <span class="swap">换图</span>
+          </button>
+          <span class="film-role" id="first-role" hidden></span>
+          <button type="button" class="drop" id="drop" aria-label="移除图片" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#x"/></svg></button>
+        </div>
+        <div class="refs" id="refs" role="group" aria-label="已添加的素材" hidden>
+          <div class="row" id="ref-row"></div>
+          <button type="button" class="more-refs" id="ref-add" aria-label="继续添加素材">＋ 添加素材</button>
+        </div>
       </div>
-    </div>
-    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/wav,audio/mp4,.m4a" multiple aria-label="选择素材" hidden>
-    <input type="file" id="ref-file" accept="image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/wav,audio/mp4,.m4a" multiple aria-label="继续选择素材" hidden>
-    <div class="film-caption">
-      <p class="fact" id="crop" aria-live="polite"></p>
-      <div id="frame-choice" class="frame-choice" role="group" aria-label="图片用途" hidden></div>
-    </div>
-    <div class="input-warning" id="video-warning" role="status" hidden></div>
-    <p class="fact" id="ref-note" hidden></p>
-    <div class="ask">
-      <label class="sr" for="prompt">想让它怎么动</label>
-      <textarea id="prompt" rows="4" placeholder="描述你想要的画面、动作和声音……"></textarea>
-      <div class="ideas" id="ideas" role="group" aria-label="一键填入一句要求"></div>
-    </div>
+      <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/wav,audio/mp4,.m4a" multiple aria-label="选择素材" hidden>
+      <input type="file" id="ref-file" accept="image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/wav,audio/mp4,.m4a" multiple aria-label="继续选择素材" hidden>
+      <div class="film-caption">
+        <p class="fact" id="crop" aria-live="polite"></p>
+        <div id="frame-choice" class="frame-choice" role="group" aria-label="图片用途" hidden></div>
+      </div>
+      <div class="input-warning" id="video-warning" role="status" hidden></div>
+      <p class="fact" id="ref-note" hidden></p>
+      <div class="ask">
+        <div class="field-title"><label for="prompt">画面描述</label><button id="polish" type="button" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#spark"/></svg>提示词助手</button></div>
+        <textarea id="prompt" rows="4" placeholder="描述你想要的画面、动作和声音……"></textarea>
+        <div class="ideas" id="ideas" role="group" aria-label="一键填入一句要求"></div>
+      </div>
 
-    <div class="assist-tools" id="assist">
-      <button id="polish" type="button" hidden>提示词助手</button>
-      <button id="illustrate" type="button" hidden>生成首帧图</button>
-      <button id="open-library" type="button">素材库</button>
-      <button id="clear-video" type="button" class="clear-draft" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eraser"/></svg>清空</button>
-    </div>
+      <div class="assist-tools" id="assist">
+        <button id="illustrate" type="button" hidden>生成首帧图</button>
+        <button id="clear-video" type="button" class="clear-draft" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eraser"/></svg>清空</button>
+      </div>
 
-    <div class="film-options">
-      <select id="video-ratio" aria-label="画幅比例" hidden></select>
-      <select id="sizes" aria-label="分辨率" hidden></select>
-      <select id="lengths" aria-label="视频时长"></select>
+      <div class="film-options">
+        <label>画幅<select id="video-ratio" aria-label="画幅比例" hidden></select></label>
+        <label>分辨率<select id="sizes" aria-label="分辨率" hidden></select></label>
+        <label>时长<select id="lengths" aria-label="视频时长"></select></label>
+      </div>
+      <section class="modes" id="modes" hidden></section>
     </div>
-    <section class="modes" id="modes" hidden></section>
-
     <div class="send">
       <p class="tally" id="tally" aria-live="polite" hidden></p>
       <p id="estimate" aria-live="polite"></p>
@@ -98,15 +101,16 @@
     </section>
 
     <section id="idle-preview" aria-labelledby="idle-title" hidden>
-      <header class="head">
-        <h2 id="idle-title">作品回顾</h2>
-        <button type="button" id="idle-next">换一个 <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#right"/></svg></button>
-      </header>
       <div class="spotlight">
-        <button type="button" id="idle-cover"><img id="idle-image" alt=""><span id="idle-duration"></span></button>
+        <button type="button" id="idle-cover"><img id="idle-image" alt=""><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#play"/></svg><span id="idle-duration"></span></button>
         <div class="idle-info">
-          <p id="idle-meta"></p>
+          <div class="edition">
+            <span>影像选辑　/　<span id="idle-index"></span></span>
+            <button type="button" id="idle-next">换一个 <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#right"/></svg></button>
+          </div>
+          <h2 id="idle-title">作品回顾</h2>
           <p id="idle-words"></p>
+          <p id="idle-meta"></p>
           <div id="idle-actions"></div>
         </div>
       </div>
@@ -114,7 +118,7 @@
 
     <section class="works" id="works" aria-labelledby="works-title" hidden>
       <header class="head" id="works-head">
-        <h2 id="works-title">作品</h2>
+        <h2 id="works-title">我的作品</h2>
         <p id="count"></p>
         <input type="search" id="works-search" maxlength="100" placeholder="搜作品里写过的字" aria-label="搜索作品">
       </header>
@@ -145,7 +149,7 @@
         </figure>
       </div>
       <h2 class="how">一句要求写清三样</h2>
-      <p class="how-note">点一下，就加到左边的要求里。</p>
+      <p class="how-note">点一下，就加到画面描述里。</p>
       <div class="parts" id="parts"></div>
     </section>
 
@@ -155,27 +159,30 @@
 
 <main class="desk" id="picture-desk" hidden>
   <form id="picture-form" class="make" aria-label="图片创作">
-    <div class="create-switch" role="group" aria-label="创作类型">
-      <button type="button" id="to-video" aria-pressed="false">视频</button>
-      <button type="button" aria-pressed="true">图片</button>
+    <div class="compose-fields">
+      <div class="studio-head">
+        <div class="studio-title">创作台 <em lang="en">Studio</em></div>
+        <div class="create-switch" role="group" aria-label="创作类型">
+          <button type="button" id="to-video" aria-pressed="false">视频</button>
+          <button type="button" aria-pressed="true">图片</button>
+        </div>
+      </div>
+      <div class="picture-heading"><h2 id="picture-mode">文生图</h2><a href="/my-config" id="picture-config">配置模型</a></div>
+      <label for="picture-model">图片模型</label>
+      <select id="picture-model" required></select>
+      <p class="fact" id="picture-cap"></p>
+      <div class="setting"><strong>画面比例</strong><select id="picture-ratio" aria-label="画面比例"><option value="">自动</option><option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option><option value="1:1">1:1 方形</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select></div>
+      <div class="field-title"><label for="picture-prompt">画面描述</label><button id="image-polish" type="button" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#spark"/></svg>提示词助手</button></div>
+      <textarea id="picture-prompt" required rows="5" maxlength="5000" placeholder="写下主体、环境和光线，或描述你想在原图上做的修改。"></textarea>
+      <div class="assist-tools">
+        <button id="clear-picture" type="button" class="clear-draft" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eraser"/></svg>清空</button>
+      </div>
+      <div class="picture-heading"><strong>参考图</strong><span class="fact" id="source-count"></span><button type="button" id="picture-library"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#works"/></svg>素材库</button></div>
+      <div id="sources"></div>
+      <input id="source-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+      <button type="button" id="add-source"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#image"/></svg>上传参考图</button>
+      <p class="fact">也可从图片作品中选择。第一张是原图，其余按顺序作为参考。</p>
     </div>
-    <div class="picture-heading"><h2 id="picture-mode">文生图</h2><a href="/my-config" id="picture-config">配置模型</a></div>
-    <label for="picture-model">图片模型</label>
-    <select id="picture-model" required></select>
-    <p class="fact" id="picture-cap"></p>
-    <div class="setting"><strong>画面比例</strong><select id="picture-ratio" aria-label="画面比例"><option value="">自动</option><option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option><option value="1:1">1:1 方形</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select></div>
-    <label for="picture-prompt">画面描述</label>
-    <textarea id="picture-prompt" required rows="5" maxlength="5000" placeholder="写下主体、环境和光线，或描述你想在原图上做的修改。"></textarea>
-    <div class="assist-tools">
-      <button id="image-polish" type="button" hidden>提示词助手</button>
-      <button id="picture-library" type="button">素材库</button>
-      <button id="clear-picture" type="button" class="clear-draft" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eraser"/></svg>清空</button>
-    </div>
-    <div class="picture-heading"><strong>参考图</strong><span class="fact" id="source-count"></span></div>
-    <div id="sources"></div>
-    <input id="source-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
-    <button type="button" id="add-source"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#image"/></svg>上传参考图</button>
-    <p class="fact">也可从图片作品中选择。第一张是原图，其余按顺序作为参考。</p>
     <div class="picture-submit">
       <p role="status" id="picture-status"></p>
       <button class="main" id="picture-run" type="submit" disabled>生成一张图片</button>
@@ -190,13 +197,13 @@
         <article class="run">
           <div class="lit idle">
             <svg class="sketch" viewBox="0 0 360 210" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-              <path fill="#24504b" d="M0 0h360v210H0z"/>
+              <path fill="#233c7e" d="M0 0h360v210H0z"/>
               <circle cx="247" cy="75" r="34" fill="#f7dc86"/>
-              <path fill="#789d8e" d="m0 104 65-49 96 72 52-31 42 9 55-41 50 26v120H0z"/>
-              <path fill="#45786d" d="m0 119 99-53 60 38 64 21 80-27 57-6v118H0z"/>
-              <path fill="#143d39" d="M0 108q120 10 222 56l138-43v89H0z"/>
-              <path fill="#0e2c29" d="M0 201Q185 177 360 109v101H0z"/>
-              <path fill="none" stroke="#d6ede8" stroke-width="1.5" d="M22 42V22h20m276 0h20v20M22 168v20h20m276 0h20v-20"/>
+              <path fill="#8fa6dc" d="m0 104 65-49 96 72 52-31 42 9 55-41 50 26v120H0z"/>
+              <path fill="#4967af" d="m0 119 99-53 60 38 64 21 80-27 57-6v118H0z"/>
+              <path fill="#192e60" d="M0 108q120 10 222 56l138-43v89H0z"/>
+              <path fill="#0d1d46" d="M0 201Q185 177 360 109v101H0z"/>
+              <path fill="none" stroke="#e2eaff" stroke-width="1.5" d="M22 42V22h20m276 0h20v20M22 168v20h20m276 0h20v-20"/>
             </svg>
             <div class="inputs"></div>
             <div class="beam"></div>

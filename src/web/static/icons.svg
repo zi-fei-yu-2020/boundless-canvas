@@ -24,4 +24,5 @@
 <symbol id="left" viewBox="0 0 24 24"><path d="M14.500 6l-6 6 6 6"/></symbol>
 <symbol id="right" viewBox="0 0 24 24"><path d="M9.500 6l6 6-6 6"/></symbol>
 <symbol id="down-s" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M10 3Q10 11 2 12Q10 13 10 21Q11 13 19 12Q11 11 10 3ZM19 2v6m-3-3h6"/></symbol>
 </svg>

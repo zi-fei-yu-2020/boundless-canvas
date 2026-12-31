@@ -517,7 +517,6 @@ const BoardFlow = (() => {
     const row = models(operation).find((m) => m.id === id);
     const extras = image ? [] : [...(cardRefs.get(c.id) || [])];
     const videoOnly = image && cardRefs.get(c.id)?.length;
-    const max = row?.max_refs ?? 0;
     const thumbnails = el("div", { className: "flow-refs" });
     const urls = plan.sources.map((aid) => "/api/assets/" + aid);
     const n = VideoInputs.counts(!!c.asset, extras, urls.length);
@@ -553,7 +552,7 @@ const BoardFlow = (() => {
     const error = !row ? "没有可用模型，请在节点设置或我的配置中选择。" :
       !plan.prompt ? "请先填写提示词或连接文本。" :
       !image ? VideoInputs.problem(row, n, use) :
-      urls.length + extras.length > max ? "参考图超出上限，当前最多 " + max + " 张。请调整输入或更换模型。" : "";
+      imageProblem(row, urls.length + extras.length, plan.ratio);
     if (!image && error && plan.prompt) VideoInputs.suggest(warning, error, n, use, m => {
       modal.close(); engine = m.id; enginePicked = true; keepPick(c); dockEstimate(c);
       guard(review)(c, operation, draft, count);

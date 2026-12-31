@@ -27,11 +27,105 @@ def normalized_protocol(protocol):
 
 
 def image_limit(row):
+    info = BOOK.lookup(row)
+    if info.get("edit") is False:
+        return 0
     protocol = normalized_protocol(row.get("protocol"))
+    model = row.get("model", "").lower().split("/")[-1].replace("_", "-")
     if protocol == "images-multi":
-        model = row.get("model", "").lower().split("/")[-1].replace("_", "-")
-        return {"dall-e-3": 0, "dall-e-2": 1}.get(model, 4)
-    return 4 if protocol in ("gemini", "wan-image", "chat-image", job_site.DRAW) else 0
+        limit = {"dall-e-3": 0, "dall-e-2": 1}.get(model, 4)
+    else:
+        limit = 4 if protocol in ("gemini", "wan-image", "chat-image", job_site.DRAW) else 0
+    return min(info.get("max_refs", row.get("max_refs", limit)), limit)
+
+
+def tool_list(row):
+    values = set(filter(None, row.get("tools", "").split(",")))
+    info = BOOK.lookup(row)
+    names = ("vision",) if row["category"] == "text" else ("inpaint", "outpaint", "cutout")
+    for name in names:
+        if info.get(name) is False:
+            values.discard(name)
+        elif info.get(name) and row.get("automatic") and not row.get("manual_tools") and (
+                name == "vision" or row["protocol"] == "images-multi"):
+            values.add(name)
+    return ",".join(sorted(values))
+
+
+def image_options(row):
+    info = BOOK.lookup(row)
+    return dict(max_refs=image_limit(row), requires_image=info.get("generate") is False,
+                image_ratios=info.get("ratios", []), max_image_bytes=info.get("file_bytes"))
+
+
+def check_image(row, paths, ratio=""):
+    opts = image_options(row)
+    if opts["requires_image"] and not paths:
+        raise Fail(400, "这个模型需要参考图，请先添加图片。")
+    if ratio and opts["image_ratios"] and ratio not in opts["image_ratios"]:
+        raise Fail(400, "当前模型不支持此画幅，请调整画幅或切换模型。")
+    if len(paths) > opts["max_refs"]:
+        raise Fail(400, "参考图数量超出当前模型的上限，请调整素材。")
+    if opts["max_image_bytes"] and any(path.stat().st_size > opts["max_image_bytes"] for path in paths):
+        raise Fail(413, "参考图超过供应商的文件大小限制，请压缩后再试。")
+
+
+def health(row):
+    """四种对外状态。目录查询成功不等于真正生成成功。"""
+    events = BOOK.info(row)
+    check = events.get("check") or {}
+    ok = events.get("success") or {}
+    at = max(ok.get("at", 0), row.get("last_success") or 0)
+    if not check and row.get("checked"):
+        old = row["checked"]
+        check = dict(status="denied" if old.get("status") in (401, 403) else old.get("catalog"), at=old.get("at", 0))
+    if BOOK.lookup(row).get("ambiguous") and row.get("automatic"):
+        return "pending"
+    if row.get("enabled") is False or (check.get("status") in ("denied", "missing") and check["at"] >= at):
+        return "unavailable"
+    if at:
+        return "verified"
+    if check.get("status") == "matched":
+        return "identified"
+    return "pending"
+
+
+def inspection(row):
+    info, events = BOOK.lookup(row), BOOK.info(row)
+    kind = row.get("category", "video")
+    if kind == "video":
+        caps, sizes = video.capabilities(row), video.limits(row)
+        labels = [label for field,label in (("text","文生视频"), ("first","首帧"), ("pair","首尾帧"),
+                  ("last","尾帧"), ("reference","多图参考"), ("videos","视频参考"), ("audios","音频参考")) if caps.get(field)]
+        labels += sizes["resolutions"]
+        times = sizes["lengths"]
+        labels.append((f"{times[0]}–{times[-1]}" if len(times)>1 and times[-1]-times[0]+1==len(times)
+                       else "、".join(map(str,times))) + " 秒")
+        labels.extend(sizes["ratios"] or caps.get("text_ratios", []))
+    elif kind == "image":
+        maximum = image_limit(row)
+        labels = ([] if info.get("generate") is False else ["文生图"])
+        if maximum:
+            labels.append("图生图" if maximum == 1 else f"图生图 · 最多 {maximum} 张")
+        labels += [text for key,text in (("inpaint","局部重绘"),("outpaint","扩图"),("cutout","去背景"))
+                   if key in tool_list(row).split(",")]
+        labels.extend(info.get("ratios", []))
+        labels.append("本地放大")
+    else:
+        labels = ["文本生成"]
+        if "vision" in tool_list(row).split(","):
+            labels.append("图片理解")
+        if info.get("structured"):
+            labels.append("结构化输出")
+    if info.get("file_bytes"):
+        labels.append(f"单图上限 {info['file_bytes']/1048576:.2f} MB")
+    return dict(state=health(row), features=labels, recent=events.get("recent", []), check=events.get("check"),
+                path=BOOK.path_of(row), matched_id=info.get("id"), ambiguous=info.get("ambiguous", False))
+
+
+def public_inspection(row):
+    info = inspection(row)
+    return {k: info[k] for k in ("features", "state")}
 
 
 def is_personal(channel):
@@ -42,12 +136,15 @@ def view(settings, editor=False):
     rows = []
     for row in settings.get("bindings", {}).values():
         item = {k: row[k] for k in ("id", "name", "category", "model", "protocol", "revision")}
+        full = {**row, "api_key": settings["credentials"][row["credential"]]}
+        if editor and "suppliers" in settings:
+            item["inspection"] = inspection(full)
         if row["category"] == "image":
             item["protocol"] = normalized_protocol(row["protocol"])
             if not editor:  # 只在创作时提供，编辑表单回传的字段不包含派生值。
-                item["max_refs"] = image_limit(row)
+                item.update(image_options(full))
         if row["category"] in ("text", "image"):
-            item["tools"] = row.get("tools", "")
+            item["tools"] = row.get("tools", "") if editor else tool_list(full)
         if "price" in row:
             item.update(price=row["price"], currency=row["currency"], size_prices=row.get("size_prices") or {})
         if editor:
@@ -85,7 +182,7 @@ def resolve(settings, ident):
 def video_options(settings):
     for row in settings.get("bindings", {}).values():
         if row["category"] == "video":
-            yield {**personal.public(row), "short": row["name"], "supplier_name": suppliers.public_name(settings, row),
+            yield {**personal.public(resolve(settings, row["id"])), "short": row["name"], "supplier_name": suppliers.public_name(settings, row),
                    "name": suppliers.display_name(settings, row, row["name"])}
 
 
@@ -103,6 +200,7 @@ def size_prices(raw):
 
 
 def prepare(settings, body, discovery=False, *, shared_video=False):
+    body = {k:v for k,v in body.items() if k != "inspection"}
     if "automatic" in body and type(body["automatic"]) is bool:
         body = {**body, "automatic": "1" if body["automatic"] else "0"}
     if isinstance(body.get("size_prices"), dict):
@@ -115,7 +213,17 @@ def prepare(settings, body, discovery=False, *, shared_video=False):
         category = ""
     automatic = body.get("automatic") == "1" or (protocol == "auto" and body.get("automatic") != "0")
     if protocol == "auto":
-        choice = model_routes.route(channels.clean_url(body.get("base_url")), body.get("model", ""), category)
+        url = channels.clean_url(body.get("base_url"))
+        model = body.get("model", "").strip()
+        choice = model_routes.route(url, model, category)
+        if body.get("supplier_id"):
+            cid = body["supplier_id"]
+            saved = BOOK.lookup(dict(base_url=url, credential=cid, api_key=settings["credentials"][cid],
+                                     category=choice.get("category") or category, model=model))
+            if saved.get("protocol") and (not category or category == saved["category"]):
+                choice = {**choice, **saved}
+                if body.get("auth") in (None, "auto"):
+                    body = {**body, "auth": saved["auth"]}
         if "protocol" not in choice:
             raise Fail(400, "未识别模型用途，请选择文字、图片或视频。")
         category, protocol, guessed = choice["category"], choice["protocol"], choice.get("tools", "")
@@ -169,8 +277,12 @@ def prepare(settings, body, discovery=False, *, shared_video=False):
             raise Fail(400, "请选择与协议匹配的模型能力。")
         if category in ("text", "image"):
             row["tools"] = ",".join(sorted(tools))
+            if body.get("manual_tools") == "1" or (old or {}).get("manual_tools"):
+                row["manual_tools"] = True
         name = channels.clean_name(body.get("name") or (model[:40] if automatic else "")
                                    or ("简易视频接口" if site_video and not model else ""))
+        if automatic and body.get("supplier_id"):
+            model = BOOK.effective({**row, "model": model})["model"]
         for other in settings.get("bindings", {}).values():
             if other["id"] == row["id"] or other["category"] != category or other["model"] != model:
                 continue
@@ -251,14 +363,25 @@ def api(row):
 def request(row, http, path, body=None, *, form=None):
     try:
         reading = body is None and form is None
-        if not reading and row.get("_meter"):
-            row["_meter"](None, None)
-        code, data = http.request("GET" if reading else "POST", path, headers(row), body,
-                                  timeout=15 if reading else 180, form=form)
+        for pause in (2, 5, 0):
+            if not reading and row.get("_meter"):
+                row["_meter"](None, None)
+            code, data = http.request("GET" if reading else "POST", path, headers(row), body,
+                                      timeout=15 if reading else 180, form=form)
+            if not reading and code >= 400 and channels.may_be_accepted(data):
+                raise Fail(502, "服务商返回错误和任务编号，请先核对生成记录。")
+            if reading or not pause or code != 429 or not row.get("automatic"):
+                break
+            reason = channels._detail(data).lower()
+            if channels.NO_MONEY.search(reason) or not re.search(r"concurren|queue full|并发|队列已满", reason):
+                break
+            http.sleep(pause)
     except channels.ApiFail:
         raise Fail(502, "接口连接失败，请核对地址。生成结果未知时请先查看服务商记录。") from None
     if not reading and row.get("_meter"):
         row["_meter"](code, data)
+    if not reading and code in (401, 403):
+        BOOK.record(row, "denied", code=code)
     detail = channels._detail(data).lower() if code >= 400 else ""
     if code == 403 and ("verification required" in detail or "account verified" in detail):
         raise Fail(403, "上游账号需要完成验证，请联系服务商处理。")
@@ -268,8 +391,9 @@ def request(row, http, path, body=None, *, form=None):
         edits = form and path.endswith("/images/edits")
         error = Fail(400, "服务商未找到该模型的图片编辑接口。请换用支持参考图的模型，或移除参考图后生成。" if edits else
                      "上游找不到该模型或接口路径，请核对模型 ID、协议和分组。")
-        # 说的是模型不存在就不用换协议，换了也一样
+        # 只在明确拒绝模型名时重新查目录。
         error.wrong_path = not ("model" in detail or "模型" in detail) or "url" in detail or "route" in detail
+        error.missing_model = code == 404 and not error.wrong_path
         raise error
     if code == 429:
         raise Fail(429, "接口限流，请稍后重试。")
@@ -287,6 +411,10 @@ def request(row, http, path, body=None, *, form=None):
     return data
 
 
+class Catalog(dict):
+    partial = False
+
+
 def catalog(row, http):
     if row["protocol"] in (job_site.KIND, job_site.DRAW):
         try:
@@ -301,19 +429,20 @@ def catalog(row, http):
         models = {job_site.VIDEO_MODEL: {"ability": ability}}
         if ability["text"]:
             models[job_site.IMAGE_MODEL] = {}
-        BOOK.learn(row["base_url"], {job_site.VIDEO_MODEL: ability})
+        BOOK.learn(row["base_url"], {job_site.VIDEO_MODEL: ability}, row)
         return models
     gateway = row["protocol"] in ("gateway", "fastai-video")
     path = row["base_url"].removesuffix("/api") + "/api/v1/models" if gateway else api(row) + "/models"
     if row["protocol"] in video.NATIVE:
         path = video.base(row["base_url"], row["protocol"]) + "/models"
     data = request(row, http, path)
-    models = data.get("data", data.get("models")) if isinstance(data, dict) else data
-    if not isinstance(models, list):
+    models, partial = channels.catalog_pages(data, http, path, headers(row),
+                                            row["protocol"] in ("chat", "videos-json", "grok", "images-multi")
+                                            and not video.fixed(row))
+    if models is None:
         raise Fail(502, "无法读取模型目录，可以手动填写模型 ID。")
-    if row["protocol"] == "chat" and not video.fixed(row):
-        models = models + channels.video_entries(data, http, path, headers(row))
-    result = {}
+    result = Catalog()
+    result.partial = partial
     for item in models:
         if isinstance(item, str):
             item = {"id": item}
@@ -324,8 +453,13 @@ def catalog(row, http):
             continue
         if row["protocol"] == "gemini":
             mid = mid.removeprefix("models/")
+        if row.get("api_key") and row["api_key"] in mid:
+            continue
         result[mid] = item
-    BOOK.learn(row["base_url"], {mid: ability_of(item) for mid, item in result.items()})
+        if len(result) >= 2000:
+            result.partial = True
+            break
+    BOOK.learn(row["base_url"], {mid: ability_of(item) for mid, item in result.items()}, row)
     return result
 
 
@@ -333,7 +467,7 @@ def discovery_account(settings, body):
     if not body.get("supplier_id"):
         raise Fail(400, "请先选择供应商。")
     checked = suppliers.model_input(settings, body)
-    return checked["base_url"], settings["credentials"][body["supplier_id"]]
+    return checked["base_url"], settings["credentials"][body["supplier_id"]], body["supplier_id"]
 
 
 def discover(account, http):
@@ -341,13 +475,14 @@ def discover(account, http):
 
     几种常见的目录同时去问，密钥只发给用户填的这个站。目录都不可用时允许手填。
     """
-    url, key = account
+    url, key = account[:2]
+    scope = dict(base_url=url, api_key=key, credential=account[2] if len(account) > 2 else "")
     native = model_routes.native(url)
     kinds = [native] if native != "chat" else [native, "fastai-video" if url in model_routes.FAST else "gateway", job_site.KIND]
 
     def ask(protocol):
         base = channels.FAST_VIDEO if protocol == "fastai-video" else url
-        row = dict(base_url=base, api_key=key, protocol=protocol, auth=model_routes.default_auth(protocol))
+        row = dict(scope, base_url=base, protocol=protocol, auth=model_routes.default_auth(protocol))
         try:
             return protocol, catalog(row, http), row["auth"]
         except Fail as exc:
@@ -361,14 +496,17 @@ def discover(account, http):
 
     with ThreadPoolExecutor(len(kinds)) as pool:
         replies = list(pool.map(ask, kinds))
-    models, errors = {}, []
+    models, errors, profiles = {}, [], {}
+    partial = False
     for protocol, found, auth in replies:
         if isinstance(found, Fail):
             errors.append(found)
             continue
+        partial |= getattr(found, "partial", False)
         gateway = protocol in ("gateway", "fastai-video")
         for mid, meta in found.items():
             if len(models) >= 2000:
+                partial = True
                 break
             if key in mid:
                 continue
@@ -383,14 +521,17 @@ def discover(account, http):
                 continue
             if choice["category"] == "video":
                 kind = "gateway" if choice["protocol"] in ("gateway", "fastai-video") else choice["protocol"]
-                candidate = {"kind": kind, "model": mid, "base_url": url, "automatic": True}
+                candidate = {**scope, "kind": kind, "model": mid, "automatic": True}
                 video.configure(candidate)
                 choice["inputs"] = video.capabilities(candidate)
                 choice["sizes"] = (ability or {}).get("sizes") or video.limits(candidate)["resolutions"]
             models[mid] = dict(id=mid, **choice)
+            profiles[mid] = model_routes.profile(mid, choice, meta)
     if not models and errors:
         raise min(errors, key=lambda e: getattr(e, "upstream_status", None) not in (401, 403))
-    return {"models": list(models.values())}
+    BOOK.directory(scope, profiles, partial)
+    counts = {k: sum(m["category"] == k for m in models.values()) for k in PROTOCOLS}
+    return {"models": list(models.values()), "counts": counts, "partial": partial}
 
 
 def video_capabilities(row, http):
@@ -428,20 +569,43 @@ def chat_picture(row, http, prompt, sources):
     return image_result({"data": [{"url": link}]}, http)
 
 
-def fallback(row, protocols, call):
-    """自动适配的模型：路径不存在时换下一种协议，记住走得通的那种。没有这个路径就没有受理，不会重复扣费。"""
-    first = (BOOK.path_of(row) if row.get("automatic") else None) or row["protocol"]
-    order = [first, *(p for p in protocols if p != first)] if row.get("automatic") and first in protocols else [first]
+def reidentify(row, http):
+    """只有明确拒收的短名才允许重新查找同一供应商下唯一的完整名称。"""
+    if "/" in row.get("model", "") or video.fixed(row):
+        return None
+    try:
+        discover((row["base_url"], row["api_key"], row.get("credential") or "channel-" + row.get("id", "")), http)
+        updated = BOOK.effective(row)
+    except Fail:
+        return None
+    return updated if updated["model"] != row["model"] else None
+
+
+def fallback(row, protocols, call, http):
+    """只在明确拒收时切换路径，断线以及未知结果都不重发。"""
+    automatic = row.get("automatic") and row["protocol"] in protocols
+    first = (BOOK.path_of(row) if automatic else None) or row["protocol"]
+    order = [first, *(p for p in protocols if p != first)] if automatic else [first]
+    actual = BOOK.effective(row)
     wrong = None
     for protocol in order:
         try:
-            result = call({**row, "protocol": protocol})
+            result = call({**actual, "protocol": protocol})
         except Fail as error:
-            if not getattr(error, "wrong_path", False):
+            if automatic and getattr(error, "missing_model", False):
+                BOOK.record(row, "missing", code=404)
+                updated = reidentify(actual, http)
+                if updated:
+                    result = call({**updated, "protocol": protocol})
+                else:
+                    raise
+            elif automatic and getattr(error, "wrong_path", False):
+                BOOK.record(row, "route", protocol=protocol)
+                wrong = wrong or error
+                continue
+            else:
                 raise
-            wrong = wrong or error
-            continue
-        if protocol != row["protocol"]:
+        if automatic:
             BOOK.learn_path(row, protocol)
         return result
     raise wrong
@@ -471,13 +635,14 @@ def gemini_picture(row, http, prompt, sources):
 def generate(row, http, prompt, sources=(), ratio=""):
     if row["category"] != "image":
         return assist(row, http, "polish", prompt)
+    check_image(row, sources, ratio)
     if row["protocol"] == job_site.DRAW:
         return draw(row, http, prompt, sources, ratio)
     # 比例写进描述：各家的尺寸参数不通用，写在描述里都认
     if ratio and f"构图比例 {ratio}" not in prompt.splitlines():
         prompt += f"\n画面比例 {ratio}"
     return fallback({**row, "protocol": normalized_protocol(row["protocol"])}, ("images-multi", "chat-image"),
-                    lambda r: generate_image(r, http, prompt, sources))
+                    lambda r: generate_image(r, http, prompt, sources), http)
 
 
 def draw(row, http, prompt, sources, ratio):
@@ -574,7 +739,7 @@ def assist(row, http, task, prompt, style="", jpeg=None):
 def complete(row, http, instruction, jpeg=None, max_tokens=1024):
     if row["category"] != "text":
         raise Fail(400, "请选择文字模型。")
-    return fallback(row, ("chat", "responses", "messages"), lambda r: ask_text(r, http, instruction, jpeg, max_tokens))
+    return fallback(row, ("chat", "responses", "messages"), lambda r: ask_text(r, http, instruction, jpeg, max_tokens), http)
 
 
 def ask_text(row, http, instruction, jpeg, max_tokens):
@@ -607,6 +772,13 @@ def ask_text(row, http, instruction, jpeg, max_tokens):
         body = {"contents": [{"parts": parts}]}
     else:
         raise Fail(400, "不支持该操作。")
+    if row.get("_trial"):
+        if protocol == "chat":
+            body["max_tokens"] = max_tokens
+        elif protocol == "responses":
+            body["max_output_tokens"] = max_tokens
+        elif protocol == "gemini":
+            body["generationConfig"] = {"maxOutputTokens": max_tokens}
     data = request(row, http, base + path, body)
     try:
         if protocol == "chat":

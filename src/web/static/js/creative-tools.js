@@ -16,7 +16,7 @@ const Creative = (() => {
   function configure() {
     const image = context.image, vision = visual() && !image;
     const rows = (state.models?.models || []).filter((m) => m.category === (image ? "image" : "text")
-      && (!vision || (m.tools || "").split(",").includes("vision")));
+      && (!image || !m.requires_image) && (!vision || (m.tools || "").split(",").includes("vision")));
     offered = rows;
     const id = rows.some((m) => m.id === model.value) ? model.value : context.preferred || state.models?.defaults[image ? "image" : "text"];
     model.replaceChildren(...groupedOptions(rows, modelTitle));

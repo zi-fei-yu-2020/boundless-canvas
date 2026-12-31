@@ -47,7 +47,7 @@ def category_of(mid, meta):
         return "other"  # 只有原视频或上下文输入，本站没有对应的入口。
     if set((abilities.normalize(meta) or {}).get("raw", [])) - {"text", "image"}:
         return "video"  # 写明了文生视频、首尾帧这些方式的，一定是视频模型
-    for field in ("output_modalities", "category", "type", "model_type", "task", "capability", "capabilities", "modalities", "tags"):
+    for field in ("output_modalities", "category", "kind", "type", "model_type", "task", "capability", "capabilities", "modalities", "tags"):
         value = meta.get(field)
         if isinstance(value, dict):
             value = value.get("output") or [k for k, on in value.items() if on is True]
@@ -139,6 +139,43 @@ def tools_of(kind, protocol, mid, meta):
         if isinstance(inputs, list) and inputs:
             return "vision" if "image" in inputs else ""
         return "vision" if SEES.search(mid) else ""
-    if kind == "image" and protocol == "images-multi" and TOOLS.search(mid):
+    if kind == "image" and protocol == "images-multi" and TOOLS.search(mid.split("/")[-1]):
         return "cutout,inpaint,outpaint"
     return ""
+
+
+def profile(mid, choice, meta):
+    """只保留本站能解释的能力，忽略外部返回的 URL、请求头和自由文本。"""
+    out = {"id": mid, **{k: choice[k] for k in ("category", "protocol", "auth") if k in choice}}
+    caps = meta.get("capabilities")
+    data = {**meta, **caps} if isinstance(caps, dict) else meta
+    flags = {"vision": ("vision", "supports_vision"), "structured": ("structured_output", "structured_outputs", "json_schema"),
+             "inpaint": ("inpaint", "inpainting"), "outpaint": ("outpaint", "outpainting"),
+             "cutout": ("cutout", "background_removal"), "upscale": ("upscale", "super_resolution"),
+             "edit": ("image_editing", "image_to_image", "supports_editing"),
+             "generate": ("text_to_image", "supports_generation")}
+    for name, aliases in flags.items():
+        for field in aliases:
+            if type(data.get(field)) is bool:
+                out[name] = data[field]
+                break
+    inputs = data.get("input_modalities")
+    if isinstance(inputs, list) and inputs:
+        if choice["category"] == "text":
+            out.setdefault("vision", "image" in inputs)
+        if choice["category"] == "image":
+            out.setdefault("edit", "image" in inputs)
+    params = data.get("supported_parameters")
+    if isinstance(params, list) and "response_format" in params:
+        out.setdefault("structured", True)
+    for name in ("max_reference_images", "max_input_images", "max_images"):
+        if type(data.get(name)) is int and 0 <= data[name] <= 100:
+            out["max_refs"] = min(4, data[name])
+            break
+    for name in ("max_image_bytes", "max_file_size_bytes", "max_input_bytes"):
+        if type(data.get(name)) is int and 0 < data[name] <= 1024**3:
+            out["file_bytes"] = data[name]
+            break
+    if choice["category"] == "image":
+        out["ratios"] = (abilities.normalize(data) or {}).get("ratios", [])
+    return out

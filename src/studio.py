@@ -420,9 +420,13 @@ class Studio:
         if not isinstance(ident, str):
             raise Fail(400, "请选择模型。")
         if ident.startswith("shared-"):
-            return self.shared_models.resolve(user, ident)
-        self.require_personal(user)
-        return providers.resolve(self.personal.read(user), ident)
+            row = self.shared_models.resolve(user, ident)
+        else:
+            self.require_personal(user)
+            row = providers.resolve(self.personal.read(user), ident)
+        if row and row["category"] in ("image", "text"):
+            row["tools"] = providers.tool_list(row)
+        return row
 
     def model_view(self, user, editor=False):
         settings = self.personal.read(user)
@@ -437,7 +441,14 @@ class Studio:
                 if self.content_model(current, row["id"]) != row:
                     raise Fail(409, "模型已变更，请重新确认。")
                 return current
-        return self.usage.run(user, row, operation, execute, attempt, key, authorize)
+        try:
+            result = self.usage.run(user, row, operation, execute, attempt, key, authorize)
+        except Fail as exc:
+            if exc.status != 429:
+                BOOK.record(row, "uncertain" if getattr(exc, "uncertain", False) else "failed", operation=operation)
+            raise
+        BOOK.record(row, "verified", operation=operation)
+        return result
 
     def _resolve_channel(self, user, channel):
         if channel == "gpu":
@@ -733,29 +744,37 @@ class Studio:
     def refresh_abilities(self, rows=None):
         """重新读一遍各服务商公布的能力。对方新开的功能会自动出现，不用重新配置。"""
         done = set()
-        if rows is None:
+        periodic = rows is None
+        if periodic:
             with self.cond:
                 rows = [(r, self.http) for r in self.channels.rows if r.get("enabled")]
+                shared = self.shared_models.settings
+                rows += [(providers.resolve(shared, mid), self.personal_http)
+                         for mid, m in shared.get("bindings", {}).items() if m.get("enabled")]
                 for name in list(self.personal.rows):
                     user = self.config.users.get(name)
-                    prefs = self.personal.read(user) if user and not user.disabled else {}
+                    prefs = self.personal.read(user) if user and not user.disabled and self.can_personal(user) else {}
                     rows += [({**r, "api_key": prefs["credentials"][r["credential"]]}, self.personal_http)
-                             for r in prefs.get("bindings", {}).values() if r["category"] == "video"]
+                             for r in prefs.get("bindings", {}).values() if r.get("enabled", True)]
                     if prefs.get("channel"):
                         rows.append((prefs["channel"], self.personal_http))
         for row, http in rows:
-            kind = channels.kind_of(row)
-            place = BOOK.site(row["base_url"])
-            if kind not in ("gateway", job_site.KIND) or (place, kind) in done or self.stopping:
-                continue
-            done.add((place, kind))
+            if self.stopping:
+                break
+            kind = channels.kind_of(row) if row.get("category", "video") == "video" else "content"
+            identity = BOOK.scope(row)
             try:
-                if kind == "gateway":
+                if kind == "gateway" and ("gateway", identity) not in done:
+                    done.add(("gateway", identity))
                     channels.models(row["base_url"], http, True)
-                else:
+                elif kind == job_site.KIND:
                     channels.probe(row, http)
+                if periodic and kind != "simple" and identity not in done:
+                    done.add(identity)
+                    credential = row.get("credential") or "channel-" + row.get("id", "")
+                    providers.discover((row["base_url"], row["api_key"], credential), http)
             except Exception:
-                log.warning("没读到 %s 的模型能力，沿用上次的", place)
+                log.warning("供应商目录暂不可用，保留上次读取的能力。")
 
     def _housekeeping(self):
         self._stop.wait(3)
@@ -836,7 +855,7 @@ class Studio:
                 job.remote = number
                 self._save(job)
 
-        failure = None
+        failure = row = None
         completed = False
         try:
             row = self._job_channel(job)
@@ -907,11 +926,15 @@ class Studio:
                                 log.error("任务 %s 失败", job.id, exc_info=e)
                             job.rejected = isinstance(e, channels.Rejected) and not (job.remote and job.channel_stamp and
                                            channel_stamp(self._job_channel(job) or {}) != job.channel_stamp)
+                            if row:
+                                BOOK.record(row, "uncertain" if job.sent and not job.rejected else "failed",
+                                            mode=job.mode, seconds=job.seconds, size=job.resolution)
                             reason = friendly(e)
                             if providers.is_personal(job.channel):      # 自己的接口自己管，不用找管理员
                                 reason = reason.replace("请管理员", "请")
                             job.status, job.finished, job.error = "failed", time.time(), reason
                     elif completed:
+                        BOOK.record(row, "verified", mode=job.mode, seconds=job.seconds, size=job.resolution)
                         job.status, job.finished = "done", time.time()
                         job.took_s = None if live.resumed else round(took, 1)
                         job.actual_seconds = duration

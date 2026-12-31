@@ -727,7 +727,7 @@ function dockEstimate(c) {
   const unsupported = model && VideoInputs.problem(model, n, use);
   VideoInputs.toggle($("dock-choice"), n, use, v => { cardModes.set(c.id, v); refresh(); });
   VideoInputs.ratioPicker($("dock-ratio"), model, use, frameRatio(c, use), v => { cardRatios.set(c.id, v); refresh(); });
-  const canDraw = use === "text" && c.type === "text" && state.models?.models.some((m) => m.category === "image");
+  const canDraw = use === "text" && c.type === "text" && state.models?.models.some((m) => m.category === "image" && !m.requires_image);
   VideoInputs.suggest($("dock-warning"), unsupported, n, use, m => {
     engine = m.id; enginePicked = true; refresh();
   }, { draw: canDraw && guard(() => BoardFlow.sketch(card(c.id))) });
@@ -856,6 +856,7 @@ async function generate(c, prompt, count, prepared = null) {
   const issue = VideoInputs.problem(VideoInputs.current(), n, use);
   if (issue) throw new Error(issue);
   VideoInputs.fit(VideoInputs.current(), use);
+  if (!prepared && !VideoInputs.confirmFit()) return;
   const ratio = VideoInputs.usableRatio(VideoInputs.current(), use, frameRatio(c, use));
   if (c.asset) form.append("from_asset", c.asset);
   else if (n.images) {

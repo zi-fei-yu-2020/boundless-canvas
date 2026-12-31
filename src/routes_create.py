@@ -57,6 +57,7 @@ def register(app, ctx):
         paths = [boards.asset_path(boards.asset(i, user)["id"]) for i in sources]
         if any(not p.is_file() for p in paths):
             raise Fail(410, "参考图已失效，请重新选择。")
+        providers.check_image(row, paths, ratio)
         if sum(p.stat().st_size for p in paths) > media.IMAGE_MAX_BYTES * 2:
             raise Fail(413, "参考图合计不能超过 30 MB。")
 

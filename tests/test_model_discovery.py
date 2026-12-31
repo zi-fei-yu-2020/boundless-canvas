@@ -154,9 +154,13 @@ def test_personal_automatic_and_restart(world):
     assert m["automatic"] and m["protocol"] == "media-task"
     jid = submit(user, channel=m["id"])
     finished(user, jid)
+    assert m["inspection"]["state"] == "identified"
+    after, = editor(user)["models"]
+    assert after["inspection"]["state"] == "verified"
+    assert {**after, "inspection": m["inspection"]} == m
     w.studio.stop()
     again = world(stock=False, users=w.users)
-    assert editor(again.client("小明"))["models"] == [m]
+    assert editor(again.client("小明"))["models"] == [after]
 
 
 def configured(w, gate, mid):

@@ -127,3 +127,43 @@ dialog footer { padding: 14px 24px; border-top: 1px solid var(--line); bottom: 0
   dialog .quiet { padding-inline: 6px; }
   dialog input:not([type=checkbox]) { font-size: 16px; }
 }
+
+/* 蓝印画报的校样签。状态同时用文字与色标，展开后才显示记录。 */
+.binding-heading, #proof-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.model-seal { display: inline-flex; align-items: center; justify-self: start; gap: 6px; flex: none;
+  border: 1px solid currentColor; font-size: 12px; letter-spacing: .04em; font-weight: 600;
+  line-height: 1.4; padding: 4px 8px; color: var(--ring); border-radius: 3px; }
+.model-seal::before { content: ""; height: 7px; width: 7px; background: currentColor; border-radius: 50%; }
+.model-seal .icon { width: 12px; height: 12px; }
+.model-seal[data-state=verified] { color: #146848; }
+.model-seal[data-state=pending] { color: #855900; }
+.model-seal[data-state=unavailable] { color: var(--bad); }
+button.model-seal:hover { background: var(--well); }
+.filter-count { font: italic 15px var(--folio); margin-left: 5px; }
+.model-filter[aria-pressed=true] .filter-count { color: var(--ring); }
+#inspection { width: min(490px, 95vw); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+#inspection .content { gap: 18px; }
+#proof-heading { justify-content: space-between; font-weight: 600; color: var(--ring); font-size: 13px; }
+.proof { padding: 15px 18px; background: var(--light-wash); border-left: 4px solid var(--ring); }
+.proof h3 { font: bold 23px/1.35 var(--display); margin: 8px 0; }
+#inspection h4 { font: bold 16px var(--display); margin-bottom: 9px; }
+#proof-features > div { display: flex; flex-wrap: wrap; gap: 6px; }
+#proof-features span { padding: 3px 9px; background: var(--well); border-radius: 3px; font-size: 13px; }
+#proof-history > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+#inspection small, #proof-history time { color: var(--soft); font-size: 13px; }
+#inspection small { display: block; margin-top: 8px; }
+#proof-history p { margin-bottom: 10px; }
+#trial-quote { padding: 14px 16px; color: var(--on-note); background: var(--note); }
+#trial-spec { margin: 5px 0; }
+#proof-status { color: var(--ring); font-weight: 600; }
+#inspection footer { justify-content: space-between; padding-inline: 18px; }
+#inspection .close:disabled { opacity: .5; }
+@media (prefers-color-scheme: dark) {
+  .model-seal[data-state=verified] { color: #83d9b3; }
+  .model-seal[data-state=pending] { color: var(--butter); }
+}
+@media (max-width: 540px) {
+  .model-seal { padding: 3px 6px; }
+  #model-filters .model-filter { font-size: 13px; }
+  .filter-count { font-size: 13px; margin-left: 3px; }
+}

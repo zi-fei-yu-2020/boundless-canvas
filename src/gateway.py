@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import httpkit
+import model_checks
 import routes_accounts
 import routes_admin
 import routes_boards
@@ -71,6 +72,7 @@ def create_app(settings, runner=None):
     routes_accounts.register(app, ctx)
     routes_jobs.register(app, ctx)
     routes_config.register(app, ctx)
+    model_checks.register(app, ctx)
     routes_create.register(app, ctx)
     batches = routes_boards.register(app, ctx)
     routes_admin.register(app, ctx, batches)

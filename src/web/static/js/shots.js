@@ -461,7 +461,6 @@ const Shots = (() => {
     if (s !== shot() || board.rev !== plan.revision || dirty || saving) throw new Error("分镜已变化，请重新预览。");
     const id = plan.model || fallback(operation);
     const model = modelRows(operation).find((m) => m.id === id);
-    const max = model?.max_refs ?? 0;
     const n = VideoInputs.counts(!!plan.first, [], plan.sources.length);
     const project = s.config.ratio || board.settings.ratio || "";
     let use = VideoInputs.mode(n, "", model), frame = null;
@@ -492,7 +491,7 @@ const Shots = (() => {
     else bill();
     const error = !model ? "请先选择有效的模型。" : !plan.prompt ? "请补充画面或动作描述。" :
       !image ? VideoInputs.problem(model, n, use, s.seconds) :
-      plan.sources.length > max ? "参考图数量超过当前模型上限 " + max + " 张。" : "";
+      imageProblem(model, plan.sources.length, plan.ratio);
     // 改一处设置后，用新的设置重新核对
     const redo = (edit) => guarded(async () => {
       if (s !== shot() || board.rev !== request.rev) throw new Error("分镜已变化，请重新预览。");
@@ -505,7 +504,7 @@ const Shots = (() => {
       const times = model ? VideoInputs.choices(model, use).times : [];
       const near = fitTime(times, s.seconds), actions = [];
       if (times.length && near !== s.seconds) actions.push(["把这个镜头改成 " + near + " 秒", () => redo(() => { s.seconds = near; })]);
-      const canDraw = use === "text" && model && !model.inputs?.text && modelRows("image").length;
+      const canDraw = use === "text" && model && !model.inputs?.text && modelRows("image").some(m => !m.requires_image);
       VideoInputs.suggest(warn, error, n, use, (m) => redo(() => { s.config.videoModel = m.id; }),
         { seconds: s.seconds, actions, draw: canDraw && (() => { dialog.close(); guarded(review)("image"); }) });
     }

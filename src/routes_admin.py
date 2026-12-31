@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 import channels
 import providers
+import model_checks
 from basics import Fail
 from friends import CAPS
 from httpkit import read_body
@@ -51,11 +52,10 @@ def register(app, ctx, batches):
                 await run_in_threadpool(studio.refresh_abilities, [(saved, studio.http)])
         if action != "test":
             return row
-        if row.get("category") in ("text", "image"):
-            found = await ctx.slots.run(user, providers.catalog, row, studio.personal_http)
-            return channels.catalog_check(row["model"] in found)
-        result = await ctx.slots.run(user, channels.probe, row, studio.http)
-        studio.channels.note_check(row, result)
+        video = row.get("category", "video") == "video"
+        result = await ctx.slots.run(user, model_checks.check, row, studio.http if video else studio.personal_http)
+        if video:
+            studio.channels.note_check(row, result)
         return result
 
     @app.post("/api/admin/settings")

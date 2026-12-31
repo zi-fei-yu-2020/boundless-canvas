@@ -143,7 +143,7 @@ class Batches:
             currency, estimate = usage.quote(row, s["seconds"] if op == "video" else 1, size)
             return dict(id=ident, revision=row.get("revision", ""), name=row.get("name") or "我的接口",
                         currency=currency, price=row.get("price", ""), size=size, size_prices=row.get("size_prices") or {},
-                        **(video.options(row) if op == "video" else {"max_refs": row.get("max_refs", media.REFS_MAX)}),
+                        **(video.options(row) if op == "video" else providers.image_options(row) if op == "image" else {"max_refs": 0}),
                         reference=[min(prices), max(prices)] if prices else None,
                         model=row.get("model", ""), protocol=row.get("protocol", ""), cost=estimate,
                         payer="个人接口" if personal else "共享接口",
@@ -170,9 +170,12 @@ class Batches:
             base["original"] = s["imagePrompt"]
         elif op == "image":
             base["ratio"] = plan["ratio"]
+            check(not model.get("requires_image") or plan["sources"], "此模型需要参考图。")
+            check(not plan["ratio"] or not model.get("image_ratios") or plan["ratio"] in model["image_ratios"],
+                  "图片模型不支持此画幅。")
         if not plan["prompt"]:
             raise Fail(400, "请先填写动作或提示词。")
-        limit = model.get("max_refs", media.REFS_MAX) if op == "video" else providers.image_limit(model)
+        limit = model.get("max_refs", media.REFS_MAX)
         check(len(plan["sources"]) <= limit, "参考图数量超过模型支持范围。")
         if op == "video":
             count = int(bool(plan["first"])) + len(plan["sources"])

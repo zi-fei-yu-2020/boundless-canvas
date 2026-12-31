@@ -19,7 +19,11 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
   const suppliers = () => data()?.suppliers || [];
   const supplierById = (id) => suppliers().find((s) => s.id === id);
   const selected = (category) => !site && category === "video" ? defaultEngine() : data()?.defaults?.[category];
-  const titleOf = (m) => m.name && m.name !== m.model ? [m.name, m.model].filter(Boolean).join(" · ") : m.model || m.name || categories[m.category];
+  const displayId = (id) => {
+    const grok = /^(?:(?:grok|xai)\/)?grok-imagine-video(?:-(1\.5)(-lite)?)?$/i.exec(id);
+    return grok ? "Grok Imagine Video" + (grok[1] ? " 1.5" : "") + (grok[2] ? " Lite" : "") : id;
+  };
+  const titleOf = (m) => m.name && m.name !== m.model ? m.name : displayId(m.model) || m.name || categories[m.category];
   const kindIcon = { text: "edit", image: "image", video: "film" };
   let editingSupplier = null, editingModel = null, nextCategory = "auto", modelSuppliers = [];
   let busy = false, catalog = [], catalogTicket = 0, filter = "", catalogMessage = "";
@@ -28,33 +32,127 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     $(id).textContent = message;
     $(id).hidden = !message;
   }
-  function diagnostics(item) {
-    const result = checks.get(item.id);
-    const got = result?.revision === item.revision ? result : item.checked;
-    const line = el("div", { className: "check-line", role: "status" });
-    const video = item.category === "video";
-    const generated = video && (item.last_success || item.learned);
-    const add = (text, tone = "") => {
-      const part = el("span", { textContent: text });
-      if (tone) part.dataset.tone = tone;
-      line.append(part);
-      return part;
-    };
-    // 旧版未区分目录缺失与模型未列出，不能凭旧结果推断具体原因。
-    const legacy = got?.ok === null && !got.catalog;
-    const detail = legacy ? "上次未能确认模型，请重新测试。" : got?.detail || "尚未测试";
-    const tone = got?.ok === false ? "bad" : got?.catalog === "unavailable" || got?.ok === null ? "warn" :
-      got?.ok === true ? "good" : "";
-    const test = add(detail, tone);
-    if (got?.at) test.title = "上次测试 " + day(got.at * 1000);
-    if (generated) {
-      add(item.last_success ? "上次生成成功 · " + day(item.last_success * 1000) : "曾成功生成视频", "good");
-    } else if (got?.catalog === "unlisted") {
-      add("可尝试生成，费用以服务商为准。");
-    } else if (video && got?.catalog === "matched") {
-      add("尚无成功出片记录");
+  const statusNames = { verified: "已验证", identified: "已识别", pending: "待确认", unavailable: "不可用" };
+  const statusNotes = {
+    verified: "已实际生成成功。具体支持的参数以本次输入和服务商限制为准。",
+    identified: "目录中已找到这个模型，尚未验证实际生成。",
+    pending: "暂未在目录中确认，可以刷新列表或手动核对完整模型名。",
+    unavailable: "请检查密钥、权限及模型名称，修正后重新检测。"
+  };
+  const events = { verified: "生成成功", matched: "目录匹配", unlisted: "目录未列出", unknown: "目录暂不可读",
+    denied: "访问被拒绝", missing: "模型未找到", failed: "生成失败", uncertain: "请核对服务商记录",
+    limit: "参数受限", route: "此路径未受理" };
+  const checkBody = (m) => ({ id: m.id, revision: m.revision, shared: site });
+  const proof = $("inspection");
+  let inspected, quote = null;
+  function seal(item, clickable = false) {
+    const state = item.inspection?.state || "pending";
+    const node = clickable ? button(statusNames[state], () => showProof(item), "model-seal") :
+      el("span", { className: "model-seal", textContent: statusNames[state] });
+    node.dataset.state = state;
+    if (clickable) {
+      node.ariaLabel = "查看模型能力 " + titleOf(item) + "，" + statusNames[state];
+      node.title = "查看能力与检测记录";
+      node.append(icon("right"));
     }
-    return line;
+    return node;
+  }
+  function resetQuote() {
+    quote = null;
+    $("trial-quote").hidden = $("trial-cancel").hidden = true;
+    $("proof-check").hidden = inspected.shared;
+    $("trial-start").hidden = inspected.shared || inspected.enabled === false;
+    $("trial-start").textContent = "实际生成测试";
+  }
+  function showProof(item) {
+    inspected = item;
+    resetQuote();
+    report("proof-status");
+    const info = item.inspection || {};
+    $("proof-name").textContent = titleOf(item);
+    $("proof-heading").replaceChildren(el("span", {}, categories[item.category] + "模型"), seal(item));
+    $("proof-detail").textContent = item.enabled === false ? "管理员已停用此模型。" : info.ambiguous ?
+      "有多个同名渠道，请编辑并从目录中选择完整模型名。" : statusNotes[info.state || "pending"];
+    const features = $("proof-features");
+    features.replaceChildren(el("h4", {}, "可用功能与规格"),
+      el("div", {}, ...(info.features || []).map(text => el("span", {}, text))),
+      el("small", {}, "按供应商目录和模型规则显示，未逐项试用。"));
+    const log = $("proof-history");
+    log.replaceChildren();
+    if (item.model && titleOf(item) !== item.model) log.append(el("p", {}, "模型 ID　" + item.model));
+    if (!item.shared) {
+      if (info.matched_id && info.matched_id !== item.model) log.append(el("p", {}, "目录中的完整名称　" + info.matched_id));
+      if (site && info.path) log.append(el("p", {}, "已记录路径　" + (protocols[item.category][info.path] || info.path)));
+      const history = [...(info.recent || [])];
+      if (info.check && !history.some(e => e.at === info.check.at)) history.unshift(info.check);
+      if (history.length) log.append(el("h4", {}, "最近记录"));
+      for (const e of history.slice(0, 6)) {
+        const field = { resolution: "清晰度", duration: "时长", aspect_ratio: "画幅", ratio: "画幅", image: "图片" };
+        const extra = [field[e.field], e.seconds && e.seconds + " 秒", e.size, site && e.code && "HTTP " + e.code, site && e.protocol].filter(Boolean);
+        log.append(el("div", {}, el("time", {}, day(e.at * 1000)), el("span", {}, [events[e.status], ...extra].join(" · "))));
+      }
+      log.append(el("small", {}, "重新检测只读取目录，不会提交生成任务。"));
+    }
+    proof.querySelector("footer").hidden = !!item.shared;
+    if (!proof.open) proof.showModal();
+    proof.scrollTop = 0;
+  }
+  function inspecting(action) {
+    const item = inspected;
+    if (busy || !proof.open) return;
+    busy = true;
+    proof.querySelector("footer").inert = true;
+    proof.querySelector(".close").disabled = true;
+    Promise.resolve().then(() => action(item)).catch(e => {
+      resetQuote();
+      report("proof-status", e.message);
+    }).finally(() => {
+      busy = false;
+      proof.querySelector("footer").inert = false;
+      proof.querySelector(".close").disabled = false;
+    });
+  }
+  $("proof-check").onclick = () => inspecting(async item => {
+    report("proof-status", "正在读取目录…");
+    const result = await checkModel(item);
+    const updated = (site ? data().models : rows()).find(m => m.id === item.id && m.revision === item.revision);
+    if (!updated) { proof.close(); return; }
+    showProof(updated);
+    report("proof-status", !site && result.status >= 400 ? "暂时无法验证，请检查接口和权限。" : result.detail);
+  });
+  $("trial-cancel").onclick = () => { resetQuote(); report("proof-status"); };
+  $("trial-start").onclick = () => inspecting(async item => {
+    if (!quote) {
+      report("proof-status", "正在核对测试参数…");
+      quote = await send("/api/model-check/quote", checkBody(item));
+      report("proof-status");
+      const spec = quote.category === "video" ?
+        [quote.mode === "text" ? "文生视频" : "合成首帧", quote.seconds + " 秒", quote.size, "在创作页查看结果"].filter(Boolean).join(" · ") :
+        quote.category === "image" ? "生成一张测试图，仅检查能否出图，不保存图片。" : "生成一条简短回复，仅检查能否返回文字。";
+      $("trial-spec").textContent = quote.model + "　" + spec;
+      $("trial-cost").textContent = (site ? "站点付费" : "个人账户付费") + " · " +
+        (quote.cost == null ? "未填写单价，费用未知" : "预计 " + quote.currency + " " + quote.cost / quote.scale) +
+        "。将提交一次真实任务，费用以服务商账单为准。";
+      $("trial-quote").hidden = $("trial-cancel").hidden = false;
+      $("proof-check").hidden = true;
+      $("trial-start").textContent = "确认付费测试";
+      $("trial-quote").scrollIntoView({ block: "nearest" });
+      $("trial-cancel").focus();
+      return;
+    }
+    const ticket = quote.ticket;
+    resetQuote();
+    report("proof-status", "正在测试，请勿重复提交…");
+    const result = await send("/api/model-check/confirm", { ...checkBody(item), ticket });
+    await refresh(true);
+    const updated = (site ? data().models : rows()).find(m => m.id === item.id);
+    if (updated) showProof(updated);
+    report("proof-status", result.job ? "测试已提交，请在创作页查看进度。成功后会自动更新验证状态。" : "实际生成成功，已更新验证状态。");
+  });
+  function diagnostics(item) {
+    const box = el("div", { className: "check-line" }, seal(item, true));
+    if (checks.get(item.id)?.pending) box.append(el("small", {}, "正在读取目录…"));
+    return box;
   }
 
   // 按用户和页面记住折叠状态。禁用本地存储时仍保留本页的选择。
@@ -121,7 +219,7 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
           const title = m.name || m.model || label;
           const duplicate = items.some((other) => other.id !== m.id && (other.name || other.model) === title);
           const route = kind === "video" && channelList().find(c => c.id === m.id);
-          const detail = [duplicate ? titleOf(m) : title, route && videoFeatures(route)].filter(Boolean).join(" · ");
+          const detail = [duplicate ? title + " · " + m.model : titleOf(m), route && videoFeatures(route)].filter(Boolean).join(" · ");
           section.append(option(m.id, detail));
         }
         select.append(section);
@@ -159,13 +257,6 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         const tools = el("div", { className: "actions" });
         if (item.enabled !== false) tools.append(current ?
           el("span", { className: "current" }, icon("check"), "默认") : button("设为默认", () => makeDefault(item)));
-        if (site) {
-          const test = button("测试", () => checkModel(item), "quiet");
-          test.ariaLabel = "测试 " + titleOf(item);
-          test.title = "仅检查接口，不提交生成任务";
-          test.disabled = !!checks.get(item.id)?.pending;
-          tools.append(test);
-        }
         if (!group.shared) {
           const edit = button("编辑", () => openModel(group, item.category, item), "quiet");
           edit.ariaLabel = "编辑配置 " + titleOf(item);
@@ -175,7 +266,7 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         }
         const extra = [];
         const route = item.category === "video" ? channelList().find(c => c.id === item.id) : null;
-        const facts = [route ? videoFeatures(route) : item.automatic && "自动适配",
+        const facts = [item.inspection?.features?.slice(0, 4).join(" / ") || (route ? videoFeatures(route) : item.automatic && "自动适配"),
           item.price && modelFee(item), Object.keys(item.size_prices || {}).length > 0 && "按清晰度计价"];
         if (site) {
           const toggle = el("input", { type: "checkbox", role: "switch", checked: item.enabled,
@@ -194,7 +285,8 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         const note = facts.filter(Boolean).join(" · ");
         body.append(el("div", { className: "binding" },
           el("span", { className: "kind " + item.category, textContent: categories[item.category] }),
-          el("div", {}, el("strong", { textContent: titleOf(item) }), el("small", { textContent: note })), ...extra, tools));
+          el("div", {}, el("div", { className: "binding-heading" }, el("strong", { textContent: titleOf(item) }),
+            ...(!site ? [seal(item, true)] : [])), el("small", { textContent: note })), ...extra, tools));
       }
       (group.shared ? sharedList : list).push(card);
     }
@@ -228,18 +320,13 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
   const checks = new Map();
   async function checkModel(item) {
     const { id, revision } = item;
-    if (checks.get(id)?.pending) return;
-    checks.set(id, { revision, pending: true, detail: "正在测试…" });
-    draw();
+    checks.set(id, { pending: true });
     try {
-      const result = await send("/api/admin/directory/test", { id, revision });
-      checks.set(id, { ...result, revision, at: Date.now() / 1000 });
-      if (item.category === "video") {
-        checks.delete(id);
-        await refresh(true);
-      }
-    } catch (e) { checks.set(id, { revision, ok: false, detail: e.message }); }
-    draw();
+      const reply = await send(site ? "/api/admin/directory/test" : "/api/model-check/inspect", { id, revision });
+      checks.delete(id);
+      await refresh(true);
+      return reply;
+    } finally { checks.delete(id); }
   }
 
   function makeDefault(m) {
@@ -268,7 +355,7 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     $("secret-note").textContent = row ? "留空沿用现有密钥。地址和密钥的修改对该供应商下所有模型生效。" :
       "密钥加密保存，同一供应商的模型共用这把密钥。";
     $("remove-supplier").hidden = !row;
-    $("save-supplier").textContent = row ? "保存修改" : "保存并添加模型";
+    $("save-supplier").textContent = row ? "保存修改" : "保存并读取模型";
     report("supplier-error");
     $("supplier-dialog").showModal();
     $("supplier-dialog").scrollTop = 0;
@@ -299,7 +386,16 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
       if (action === "delete") setFolded(old.id, false);
       $("supplier-dialog").close();
       await refresh(true);
-      if (!old && supplierById(id)) openModel(supplierById(id), nextCategory);
+      const saved = supplierById(id);
+      if (!old && saved) openModel(saved, nextCategory);
+      else if (action === "save" && saved && (body.api_key || old.base_url !== saved.base_url)) {
+        $("notice").textContent = "已保存，正在重新读取模型…";
+        try {
+          const result = await send(root + "/suppliers/discover", { supplier_id: id, supplier_revision: saved.revision });
+          await refresh(true);
+          $("notice").textContent = "已更新连接，读取到 " + result.models.length + " 个模型。";
+        } catch { $("notice").textContent = "已保存，暂时读不到目录，请检查接口和密钥。"; }
+      }
     }, $("supplier-dialog").open ? "supplier" : "");
   }
   $("new-supplier").onclick = () => openSupplier();
@@ -344,7 +440,7 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     setTools(row?.tools);
     catalog = [];
     catalogMessage = "";
-    const automatic = !row || row.automatic || (row.automatic == null &&
+    const automatic = !row || row.automatic || (row.automatic == null && row.protocol === "grok") || (row.automatic == null &&
       ["www.moxing.pro", "moxing.pro", "api.moxing.pro"].includes(new URL(supplier.base_url).hostname) &&
       row.category === "video" && /^minimax-h3(?:-std|-turbo)?$/i.test(row.model));
     categoryChanged(automatic ? null : row);
@@ -447,7 +543,7 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         await send(site ? "/api/admin/directory/catalog" : "/api/my-config/catalog", modelBody());
       if (ticket !== catalogTicket) return;
       catalog = response.models.map((m) => typeof m === "string" ? { id: m, category: activeKind() } : m);
-      catalogMessage = catalog.length ? "" : "供应商未返回模型，可手动输入完整 ID。";
+      catalogMessage = response.partial ? "已读取部分目录，请核对完整模型名。" : catalog.length ? "" : "供应商未返回模型，可手动输入完整 ID。";
       // 整站就几个模型的，直接替用户勾上
       const fresh = catalog.filter((m) => m.category && !added(m.id) && (!filter || m.category === filter));
       if (!editingModel && catalog.length <= 3 && !picked.size && !$("model-id").value.trim()) for (const m of fresh) picked.set(m.id, m);
@@ -505,6 +601,7 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         choiceChanged();
         renderCatalog();
       }, "model-filter");
+      if (catalog.length) tab.append(el("span", { className: "filter-count" }, String(id ? catalog.filter(m => m.category === id).length : catalog.length)));
       tab.setAttribute("aria-pressed", String(filter === id));
       return tab;
     }));
@@ -516,7 +613,8 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
       const on = editingModel ? m.id === value : picked.has(m.id);
       const facts = had ? "已添加" : m.category === "video" && m.inputs ? videoFeatures(m) : (m.tools || "").includes("vision") ? "能看图" : "";
       btn.append(el("span", { className: "kind " + (m.category || ""), textContent: categories[m.category] || "其他" }),
-        el("span", {}, m.id, ...(facts ? [el("small", { textContent: facts })] : [])));
+        el("span", {}, displayId(m.id), ...(displayId(m.id) !== m.id ? [el("small", {}, m.id)] : []),
+          ...(facts ? [el("small", {}, facts)] : [])));
       btn.disabled = had;
       btn.setAttribute("aria-pressed", String(on));
       if (on) btn.append(icon("check"));
@@ -554,18 +652,19 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
     const auth = $("scheme").value === "auto" && matched ? match.auth : $("scheme").value;
     const body = { id: editingModel?.id || "", revision: editingModel?.revision || "", ...providerBody(), category,
       protocol, auth, automatic: automatic && $("scheme").value === "auto" ? "1" : "0",
-      model, name: $("nickname").value.trim() || Array.from(model).slice(0,40).join(""),
+      model, name: $("nickname").value.trim() || Array.from(displayId(model)).slice(0,40).join(""),
       price: $("unit-price").value.trim(), currency: $("currency").value };
     if (category === "video") body.size_prices = [...$("size-prices").querySelectorAll("input")]
       .filter((x) => x.value.trim()).map((x) => x.dataset.size + "=" + x.value.trim()).join(";");
     // 手填的模型没有能力说明，没动过勾选就交给服务端按名字判断
     if (editingModel || toolsTouched || choice?.tools != null) body.tools =
       [...document.querySelectorAll("#image-tools:not([hidden]) input:checked, #text-tools:not([hidden]) input:checked")].map((x) => x.value).join(",");
+    if (toolsTouched) body.manual_tools = "1";
     return body;
   }
   // 勾了多个时，每个都用自动识别出的方式
   const quickBody = (m) => ({ id: "", revision: "", ...providerBody(), category: m.category || "auto", protocol: m.protocol || "auto",
-    auth: m.auth || "auto", automatic: "1", model: m.id, name: Array.from(m.id).slice(0, 40).join(""), price: "", currency: "CNY",
+    auth: m.auth || "auto", automatic: "1", model: m.id, name: Array.from(displayId(m.id)).slice(0, 40).join(""), price: "", currency: "CNY",
     ...(m.tools != null ? { tools: m.tools } : {}) });
   const modelPath = site ? "/api/admin/directory/" : "/api/my-config/connections/";
   function removeModel(item) {
@@ -603,11 +702,10 @@ function modelDirectory({ site = false, data, rows, refresh, invalidate }) {
         setFolded($("supplier").value, false);
         await refresh(true);
       }
-      if (site) {
-        for (const row of saved) {
-          const m = data().models.find((m) => m.id === row.id && m.revision === row.revision);
-          if (m?.enabled && m.category === "video") checkModel(m);
-        }
+      if (saved.length && bodies.length === 1) {
+        const item = (site ? data().models : rows()).find(m => !m.shared && m.supplier === bodies[0].supplier_id &&
+          (m.id === saved[0].id || m.model === bodies[0].model));
+        if (item?.inspection?.state === "pending") checkModel(item).catch(() => {});
       }
       if (failed.length) {
         choiceChanged();

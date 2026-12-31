@@ -15,7 +15,7 @@
       <p id="supplier-error" class="problem" role="alert" hidden></p>
     </fieldset>
     <footer><button type="button" class="quiet danger" id="remove-supplier" hidden>删除供应商</button>
-      <button type="button" class="quiet close">取消</button><button type="submit" class="main" id="save-supplier">保存并添加模型</button></footer>
+      <button type="button" class="quiet close">取消</button><button type="submit" class="main" id="save-supplier">保存并读取模型</button></footer>
   </form>
 </dialog>
 
@@ -65,4 +65,31 @@
     <footer><button type="button" class="quiet danger" id="remove-model" hidden>删除模型</button>
       <button type="button" class="quiet close">取消</button><button type="submit" class="main" id="save-model">添加模型</button></footer>
   </form>
+</dialog>
+
+<dialog id="inspection" aria-labelledby="inspection-title">
+  <header class="section-bar">
+    <h2 id="inspection-title">模型能力</h2>
+    <button type="button" class="close" aria-label="关闭"><svg class="icon"><use href="/static/icons.svg#x"/></svg></button>
+  </header>
+  <div class="content">
+    <section class="proof">
+      <div id="proof-heading"></div>
+      <h3 id="proof-name"></h3>
+      <p id="proof-detail"></p>
+    </section>
+    <div id="proof-features"></div>
+    <div id="proof-history"></div>
+    <p id="proof-status" role="status" hidden></p>
+    <section id="trial-quote" hidden>
+      <strong>确认实际生成测试</strong>
+      <p id="trial-spec"></p>
+      <p id="trial-cost"></p>
+    </section>
+  </div>
+  <footer>
+    <button type="button" id="proof-check" class="quiet">重新检测</button>
+    <button type="button" id="trial-cancel" class="quiet" hidden>取消</button>
+    <button type="button" id="trial-start" class="main">实际生成测试</button>
+  </footer>
 </dialog>

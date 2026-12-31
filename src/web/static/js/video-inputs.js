@@ -130,6 +130,17 @@ const VideoInputs = (() => {
     const moved = [wantedSize && wantedSize !== pictureSize && pictureSize, secs !== wantedSecs && secs + " 秒"].filter(Boolean);
     return model && moved.length ? "已按当前模型和素材调整为 " + moved.join("、") + "。" : "";
   }
+  // 首次提交前确认会改变用户所选规格的调整，保留素材和草稿。
+  function confirmFit() {
+    const changes = [];
+    if (wantedSize && pictureSize && wantedSize !== pictureSize) changes.push(wantedSize + " → " + pictureSize);
+    if (wantedSecs && wantedSecs !== secs) changes.push(wantedSecs + " 秒 → " + secs + " 秒");
+    if (!changes.length) return true;
+    if (!confirm("当前模型或素材需要调整参数。\n" + changes.join("，") + "\n确定按新参数生成并计费吗？")) return false;
+    wantedSize = pictureSize;
+    wantedSecs = secs;
+    return true;
+  }
   function sizePicker(select, model, use, value) {
     const { sizes } = choices(model, use);
     updateOptions(select, sizes, sizes.includes(value) ? value : bestSize(sizes, model.size));
@@ -166,6 +177,6 @@ const VideoInputs = (() => {
   }
   // 素材还在服务器上，再做一条时不用下载再传回去
   const retry = (form, j) => form.append("reuse", j.id);
-  return { current, title, label, options, modelSelect, choices, fit, params, sizePicker, sizeSetting, unsure, counts, original, mode, problem, suggest, toggle, ratioPicker, usableRatio,
+  return { current, title, label, options, modelSelect, choices, fit, params, confirmFit, sizePicker, sizeSetting, unsure, counts, original, mode, problem, suggest, toggle, ratioPicker, usableRatio,
     kind, append, restore, retry };
 })();

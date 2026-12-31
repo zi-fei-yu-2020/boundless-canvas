@@ -105,9 +105,13 @@ class Context:
             for item in (live["models"] or {}).get("models", []):
                 if item.get("shared"):
                     item["supplier_name"] = suppliers.public_name(settings, settings["bindings"][item["id"]])
+                    row = providers.resolve(settings, item["id"])
+                    item["inspection"] = providers.public_inspection(row)
             for item in live["channels"]:
                 if not providers.is_personal(item["id"]):
-                    item["supplier_name"] = suppliers.public_name(settings, studio.channels.get(item["id"]) or {})
+                    row = studio.channels.get(item["id"])
+                    item["supplier_name"] = suppliers.public_name(settings, row)
+                    item["inspection"] = providers.public_inspection(row)
             return live
 
     def directory(self):

@@ -204,6 +204,7 @@ class Usage:
         def meter(response, data):
             nonlocal started, code, tokens
             if response is None:
+                code = None  # 新路径若断线，不能沿用上次明确拒绝的状态码。
                 if not started:         # 换协议再试时仍是同一单
                     self.begin(authorize(), row)
                     started = True

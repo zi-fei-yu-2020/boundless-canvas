@@ -289,7 +289,7 @@ function drawRefs() {
 
 function drawAssistant() {
   $("polish").hidden = $("image-polish").hidden = !Creative.available();
-  $("illustrate").hidden = !state.models?.models.some((m) => m.category === "image");
+  $("illustrate").hidden = !state.models?.models.some((m) => m.category === "image" && !m.requires_image);
 }
 $("polish").onclick = () => Creative.open($("prompt"), { source: picked });
 $("illustrate").onclick = () => Creative.open($("prompt"), { image: true });
@@ -354,7 +354,7 @@ function drawEstimate() {
   const moved = VideoInputs.params($("lengths"), $("sizes"), model, use, change);
   const error = model ? VideoInputs.problem(model, n, use) : "";
   const visible = error && (use !== "text" || $("prompt").value.trim());
-  const canDraw = use === "text" && state.models?.models.some((m) => m.category === "image");
+  const canDraw = use === "text" && state.models?.models.some((m) => m.category === "image" && !m.requires_image);
   const alert = $("video-warning");
   const key = JSON.stringify([visible && error, n, use, canDraw, engine, $("engines").dataset.options]);
   if (alert.dataset.key !== key) {
@@ -1042,6 +1042,7 @@ $("composer").addEventListener("submit", async (event) => {
   if (!tally($("prompt"), $("tally"))) return $("prompt").focus();
   // 同样的内容还在做，多半是手滑又点了一次
   const ratio = VideoInputs.usableRatio(VideoInputs.current(), use, videoRatio);
+  if (!VideoInputs.confirmFit()) return;
   const mark = JSON.stringify([version, picked?.url, use, ratio, secs, pickedSize(), tier, engine]);
   if (lastOrder?.mark === mark && state.jobs.some((j) => j.id === lastOrder.id && active(j)) &&
     !sure($("submit"), "同样的正在做，再做一条？")) return;

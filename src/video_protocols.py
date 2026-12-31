@@ -51,7 +51,10 @@ def auto_route(row):
 def kind_in_use(row):
     """自动适配的模型，用上次实际走通的协议。"""
     kind = row.get("kind")
-    return (BOOK.path_of(row) or kind) if auto_route(row) else kind
+    if not auto_route(row):
+        return kind
+    hint = BOOK.lookup(row).get("protocol")
+    return BOOK.path_of(row) or (hint if hint in FALLBACK and row.get("automatic") is None else kind)
 
 
 def limits(row):
@@ -228,9 +231,11 @@ def task_path(kind):
 JSON_FRAME_LIMIT = 640 * 1024
 
 
-def frame_bytes(kind, path):
+def frame_bytes(kind, path, limit=None):
     raw = Path(path).read_bytes()
-    if kind != "videos-json" or len(raw) <= JSON_FRAME_LIMIT:
+    if kind == "videos-json":
+        limit = min(limit or JSON_FRAME_LIMIT, JSON_FRAME_LIMIT)
+    if not limit or len(raw) <= limit:
         return raw
     from PIL import Image
 
@@ -240,8 +245,10 @@ def frame_bytes(kind, path):
         for quality in (92, 86, 80):
             buf = BytesIO()
             frame.save(buf, "JPEG", quality=quality, optimize=True)
-            if buf.tell() <= JSON_FRAME_LIMIT:
+            if buf.tell() <= limit:
                 return buf.getvalue()
+        if max(frame.size) <= 64:
+            raise Fail(413, "图片无法压缩到供应商要求的大小，请更换素材。")
         frame.thumbnail(tuple(max(1, n * 3 // 4) for n in frame.size), Image.Resampling.LANCZOS)
 
 
@@ -275,7 +282,7 @@ def generate(root, row, spec):
     if needs_public_frame(row):
         images = spec.get("image_urls") or ([spec["frame_url"]] if paths else [])
     else:
-        images = ["data:image/jpeg;base64," + base64.b64encode(frame_bytes(kind, path)).decode("ascii") for path in paths]
+        images = ["data:image/jpeg;base64," + base64.b64encode(frame_bytes(kind, path, BOOK.lookup(row).get("file_bytes"))).decode("ascii") for path in paths]
     first = images[0] if images else None
     size = spec.get("resolution") or limits(row)["size"] or "720p"
     ratio = spec.get("ratio")

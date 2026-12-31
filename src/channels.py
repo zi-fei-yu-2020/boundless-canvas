@@ -85,6 +85,10 @@ class Rejected(ApiFail):
     """已明确拒单或终态失败，可由用户确认后再次提交。"""
 
 
+class MissingModel(Rejected):
+    """提交时服务商明确拒绝了模型 ID。"""
+
+
 class Busy(Rejected):
     """对方现在忙，没有受理。可以放心等一会儿再提交。"""
 
@@ -525,16 +529,55 @@ def catalog_check(found):
     return {"ok": None, "status": 200, "catalog": "unlisted", "detail": "连接成功，目录未列出此模型。"}
 
 
-def video_entries(data, http, url, headers):
-    """部分中转默认分页目录只列文本模型，视频模型在同站的分类目录中。"""
-    if not isinstance(data, dict) or not {"first_id", "last_id", "has_more"} <= data.keys():
-        return []
-    try:
-        code, videos = http.request("GET", url + "?kind=video", headers, timeout=15)
-    except ApiFail:
-        return []
-    rows = videos.get("data") if code == 200 and isinstance(videos, dict) else None
-    return [m for m in rows if isinstance(m, dict) and m.get("kind") == "video"] if isinstance(rows, list) else []
+def catalog_pages(data, http, url, headers, split=False):
+    """只允许在原目录上追加已知分页参数，不跟随供应商返回的链接。"""
+    from urllib.parse import urlencode
+
+    def rows(page):
+        if isinstance(page, dict):
+            page = page.get("data", page.get("models"))
+        return page if isinstance(page, list) else None
+
+    first = rows(data)
+    if first is None:
+        return None, True
+    items, partial = [], False
+    kinds = [""]
+    if split and isinstance(data, dict) and {"first_id", "last_id", "has_more"} <= data.keys():
+        kinds.extend(["video", "image"])
+    for kind in kinds:
+        page, params, seen = data, ({"kind": kind} if kind else {}), set()
+        for n in range(8):
+            if n or kind:
+                try:
+                    code, page = http.request("GET", url + "?" + urlencode(params), headers, timeout=10)
+                except ApiFail:
+                    partial = True
+                    break
+                if code != 200 or rows(page) is None:
+                    partial |= n > 0 or code not in (404, 405)
+                    break
+            entries = rows(page)
+            items.extend(m for m in entries[:2000] if not kind or isinstance(m, dict)
+                         and (m.get("kind") or m.get("category") or m.get("type")) == kind)
+            partial |= len(entries) > 2000
+            if not isinstance(page, dict):
+                break
+            token = page.get("nextPageToken") or page.get("next_page_token")
+            if token:
+                field = "pageToken" if "nextPageToken" in page else "page_token"
+            elif page.get("has_more") or page.get("next_cursor"):
+                field, token = ("cursor", page["next_cursor"]) if page.get("next_cursor") else ("after", page.get("last_id"))
+            else:
+                break
+            if not isinstance(token, str) or not token or len(token) > 512 or token in seen or len(items) >= 2000:
+                partial = True
+                break
+            seen.add(token)
+            params[field] = token
+        else:
+            partial = True
+    return items, partial
 
 
 def probe(row, http):
@@ -553,13 +596,17 @@ def probe(row, http):
                 return bad
             if code != 200:
                 return {"ok": False, "status": code, "detail": f"读取目录失败（HTTP {code}）。"}
-            entries = data.get("data", data.get("models")) if isinstance(data, dict) else data
-            if not isinstance(entries, list):
+            entries, _ = catalog_pages(data, http, url, headers_for(row), not video.fixed(row))
+            if entries is None:
                 return {"ok": None, "status": code, "catalog": "unavailable",
                         "detail": "服务有响应，未识别到模型列表。请核对接口地址和协议。"}
-            found = any((item.get("id") if isinstance(item, dict) else item) == row["model"] for item in entries)
-            if not found and not video.fixed(row):
-                found = any(item.get("id") == row["model"] for item in video_entries(data, http, url, headers_for(row)))
+            found = False
+            for item in entries:
+                if (item.get("id") if isinstance(item, dict) else item) == row["model"]:
+                    found = True
+                    if isinstance(item, dict):
+                        BOOK.learn(row["base_url"], {row["model"]: ability_of(item)}, row)
+                    break
             return catalog_check(found)
         return _probe_gateway(row, http) if kind_of(row) == "gateway" else _probe_simple(row, http)
     except ApiFail as e:
@@ -574,7 +621,7 @@ def _probe_jobs(row, http):
     ability = job_site.ability(data) if code == 200 else None
     if not ability:
         return {"ok": False, "status": code, "detail": "没有读到这个站的能力说明，请检查地址。"}
-    BOOK.learn(row["base_url"], {row["model"]: ability})
+    BOOK.learn(row["base_url"], {row["model"]: ability}, row)
     rest = job_site.left(data)
     return {"ok": True, "status": code, "catalog": "matched",
             "detail": "连接成功" + (f"，今天还能做 {rest} 份。" if rest is not None else "。")}
@@ -816,6 +863,14 @@ MEDIA_TYPES = {".mp4": "video/mp4", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", "
 NO_MONEY = re.compile(r"额度|余额|欠费|用完|quota|balance|billing|insufficient|payment|credit", re.I)
 
 
+def may_be_accepted(data):
+    """响应同时带错误和任务号时，不换路径或重复派发。"""
+    if not isinstance(data, dict):
+        return False
+    return any(isinstance(part, dict) and any(part.get(k) for k in ("id", "task_id", "request_id", "job_id"))
+               for part in (data, data.get("data"), data.get("task")))
+
+
 def refuse(code, data):
     """对方没有受理时，说清原因。都不会扣费。"""
     detail = _detail(data)
@@ -853,12 +908,29 @@ def _order(row, spec, http, wait):
     只有对方明确没受理时才再试：没有这个路径就换下一种协议，忙就排队等。断线时说不准收到没有，绝不自动重发。
     """
     wrong = None
+    try:
+        actual = BOOK.effective(row) if video.auto_route(row) and not spec.get("route") else row
+    except Fail as e:
+        raise Rejected(e.message) from None
     for kind in _paths(row, spec):
-        use = row if kind == kind_of(row) else {**row, "kind": kind}
+        use = actual if kind == kind_of(actual) else {**actual, "kind": kind}
         for pause in (*QUEUE, 0):
             try:
                 data = _submit(use, spec, http, wait)
+            except MissingModel:
+                BOOK.record(row, "missing", code=404)
+                if not video.auto_route(row) or spec.get("route"):
+                    raise
+                from providers import reidentify
+                if spec.get("on_unsent"):
+                    spec["on_unsent"]()
+                updated = reidentify(use, http)
+                if not updated:
+                    raise
+                use = updated
+                data = _submit(use, spec, http, wait)
             except WrongPath as e:
+                BOOK.record(row, "route", protocol=kind)
                 wrong = wrong or e
                 break
             except Busy:
@@ -869,7 +941,7 @@ def _order(row, spec, http, wait):
                 spec["on_phase"]("waiting")
                 wait(pause)
                 continue
-            if video.auto_route(row) and kind in video.FALLBACK:
+            if video.auto_route(row) and (data.get("task_id") or data.get("id") or _ready(data)):
                 BOOK.learn_path(row, kind)
             if spec.get("on_route"):
                 spec["on_route"](kind)
@@ -888,7 +960,10 @@ def _submit(row, spec, http, wait):
     if kind in video.NATIVE:
         if video.needs_public_frame(row) and spec.get("image") and not spec.get("frame_url"):
             raise Rejected("这个模型需要公网 HTTPS 首帧地址，请配置 CANVAS_PUBLIC_URL 或使用 MiniMax-H3。")
-        url, body = video.generate(root(row), row, spec)
+        try:
+            url, body = video.generate(root(row), row, spec)
+        except Fail as exc:
+            raise Rejected(exc.message) from None
     else:
         path, body = (_gateway_order if kind == "gateway" else _simple_order)(row, spec, http)
         url = root(row) + path
@@ -904,11 +979,24 @@ def _submit(row, spec, http, wait):
         if e.sent:
             raise ApiFail("提交时连接断了，对方可能已经开始做。请管理员先到对方后台看一眼，再决定要不要重试。") from None
         raise
+    if code >= 400 and may_be_accepted(data):
+        raise ApiFail("服务商同时返回了错误和任务编号，请核对生成记录，避免重复提交。")
     if code in (404, 405, 501) and not (kind == "media-task" and isinstance(data, dict) and "model" in _detail(data).lower()):
         detail = _detail(data).lower()
         if "model" not in detail and "模型" not in detail or "url" in detail or "route" in detail:
             raise WrongPath(f"服务商未提供匹配的视频提交路径（HTTP {code}），请尝试其他视频接口。")
-        raise Rejected("服务商没有找到这个模型，请从最新列表里重新选择。（" + _detail(data) + "）")
+        raise MissingModel("服务商没有找到这个模型，请从最新列表里重新选择。（" + _detail(data) + "）")
+    if code in (401, 403):
+        BOOK.record(row, "denied", code=code)
+    if code in (400, 413, 422):
+        message = _detail(data).lower()
+        if isinstance(data, dict) and isinstance(data.get("error"), dict):
+            message += " " + str(data["error"].get("param", "")).lower()
+        field = next((key for key in ("resolution", "duration", "aspect_ratio", "ratio", "image")
+                      if key in message), None)
+        if field or code == 413:
+            BOOK.record(row, "limit", field=field or "image", code=code, size=spec.get("resolution", ""),
+                        seconds=spec["seconds"], mode=spec.get("mode", "first"))
     if kind == "media-task" and code in (400, 422):
         error = data.get("error") if isinstance(data, dict) else None
         error = error if isinstance(error, dict) else {}

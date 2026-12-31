@@ -69,8 +69,14 @@ const Pictures = (() => {
     $("source-count").textContent = cap ? sources.length + " / " + cap : "";
     $("add-source").disabled = saving || sources.length >= cap;
     $("import-picture").disabled = saving;
-    $("picture-run").disabled = saving || !selected() || sources.length > cap;
-    if (sources.length > cap) $("picture-cap").textContent = "参考图数量超出当前模型的上限，请移除多余图片或切换模型。";
+    const picker = $("picture-ratio"), ratios = selected()?.image_ratios || [];
+    for (const option of picker.options) {
+      option.disabled = option.hidden = !!(option.value && ratios.length && !ratios.includes(option.value));
+    }
+    const problem = imageProblem(selected(), sources.length, picker.value);
+    $("picture-run").disabled = saving || !!problem;
+    if (selected() && problem) $("picture-cap").textContent = problem;
+    else if (selected()?.requires_image) $("picture-cap").textContent = "当前模型需要参考图，最多可使用 " + cap + " 张。";
     if (!$("picture-run").disarm) $("picture-run").textContent = uploading ? "正在上传…" : saving ? "正在提交…" : sources.length ? "生成新版本" : "生成一张图片";
     select.disabled = saving || !models.length;
     $("picture-bill").textContent = !selected() ? "" : selected().shared ?
@@ -116,7 +122,7 @@ const Pictures = (() => {
     updateForm();
   }
   $("picture-prompt").addEventListener("input", keep);
-  $("picture-ratio").addEventListener("change", keep);
+  $("picture-ratio").addEventListener("change", () => { updateForm(); keep(); });
 
   async function upload(files, importOnly = false) {
     if (saving || !files.length || modal.open) return;
@@ -207,7 +213,7 @@ const Pictures = (() => {
   $("picture-form").onsubmit = async (event) => {
     event.preventDefault();
     const row = selected(), prompt = $("picture-prompt").value.trim(), ratio = $("picture-ratio").value;
-    if (saving || !row || sources.length > limit()) return;
+    if (saving || imageProblem(row, sources.length, ratio)) return;
     if (!prompt) return report("请填写画面描述。", true);
     const ids = sources.map((s) => s.id);
     // 同样的内容还在做，多半是手滑又点了一次

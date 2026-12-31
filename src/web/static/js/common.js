@@ -143,7 +143,7 @@ function send(path, body, onProgress) {    // body 是表单，或会转成 JSON
     const x = new XMLHttpRequest();
     x.open("POST", path);
     x.setRequestHeader("X-CSRF-Token", state.me.csrf);
-    const generating = path.endsWith("/script") || path.endsWith("/shot-video") || path.endsWith("/render") || path === "/api/create/content" || path === "/api/create/assist" || (path.startsWith("/api/pictures/") && path.endsWith("/edit"));
+    const generating = path === "/api/model-check/confirm" || path.endsWith("/script") || path.endsWith("/shot-video") || path.endsWith("/render") || path === "/api/create/content" || path === "/api/create/assist" || (path.startsWith("/api/pictures/") && path.endsWith("/edit"));
     const patience = generating && !body?.background ? 390000 : 95000;
     let mark = "";
     if (generating || path === "/api/jobs") {
@@ -251,6 +251,14 @@ function shapeFor(ratio, id = tier) {
   if (!t) return null;
   const off = (s) => Math.abs(Math.log(s.width / s.height) - Math.log(ratio));
   return t.shapes.reduce((a, b) => (off(b) < off(a) ? b : a));
+}
+
+function imageProblem(model, count, ratio = "") {
+  if (!model) return "请先选择图片模型。";
+  if (model.requires_image && !count) return "这个模型需要参考图，请先添加图片。";
+  if (count > model.max_refs) return "当前模型最多支持 " + model.max_refs + " 张参考图，请移除多余图片或切换模型。";
+  if (ratio && model.image_ratios?.length && !model.image_ratios.includes(ratio)) return "当前模型不支持此画幅，请调整画幅或切换模型。";
+  return "";
 }
 
 function videoFeatures(m) {
